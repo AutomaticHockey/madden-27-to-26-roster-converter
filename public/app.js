@@ -87,11 +87,11 @@
       if (!j.ok) throw new Error('not ok');
       box.classList.add('ok');
       box.classList.remove('bad');
-      $('healthText').textContent = 'Engine ready · running locally';
+      $('healthText').textContent = 'Engine online · local';
     } catch {
       box.classList.add('bad');
       box.classList.remove('ok');
-      $('healthText').textContent = 'Engine offline — is the server running?';
+      $('healthText').textContent = 'Engine offline';
     }
   }
 
@@ -891,6 +891,10 @@
 
   // ───────────────────────── mode switcher ─────────────────────────
   const MODES = ['roster', 'draft'];
+  const MODE_META = {
+    roster: { title: 'Roster Converter', sub: 'Convert a Madden 27 roster to Madden 26 (PC) using your M26 roster as the base.' },
+    draft: { title: 'Draft Class Converter', sub: 'Convert a Madden 27 CAREERDRAFT-* draft class to Madden 26. No M26 base file needed.' },
+  };
   function setMode(mode, focus) {
     if (!MODES.includes(mode)) mode = 'roster';
     for (const m of MODES) {
@@ -901,13 +905,17 @@
       $('view-' + m).hidden = !on;
       if (on && focus) btn.focus();
     }
+    $('toolTitle').textContent = MODE_META[mode].title;
+    $('toolSub').textContent = MODE_META[mode].sub;
+    document.title = `${MODE_META[mode].title} · M27 → M26 Madden Converter`;
+    $('workspace').scrollTop = 0;
     try { history.replaceState(null, '', mode === 'draft' ? '#draft' : location.pathname + location.search); } catch { /* ignore */ }
   }
   function wireModes() {
     for (const m of MODES) {
       $('mode-' + m).addEventListener('click', () => setMode(m, false));
       $('mode-' + m).addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); setMode(MODES[(MODES.indexOf(m) + 1) % 2], true); }
+        if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); setMode(MODES[(MODES.indexOf(m) + 1) % 2], true); }
       });
     }
     setMode(location.hash === '#draft' ? 'draft' : 'roster', false);

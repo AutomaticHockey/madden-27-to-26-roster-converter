@@ -2,20 +2,60 @@
   "name": "m27-to-m26-converter",
   "version": "1.0.0",
   "description": "Convert Madden 27 PC roster files to Madden 26 PC roster format",
+  "author": "automatichockey",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.18" },
-  "bin": { "m27-to-m26": "dist/cli.js" },
+  "main": "electron/main.mjs",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "m27-to-m26": "dist/cli.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test --test-reporter=spec \"tests/**/*.test.ts\"",
     "cli": "node src/cli.ts",
     "dev": "node --watch src/server.ts",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "electron:dev": "npm run build && electron .",
+    "electron:build": "npm run build && electron-builder --win portable --x64",
+    "icon": "electron scripts/build-icon.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.9.0"
+  },
+  "build": {
+    "appId": "com.automatichockey.m27tom26",
+    "productName": "Madden 27 to 26 Converter",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "public/**/*",
+      "electron/**/*",
+      "build/icon.ico",
+      "package.json",
+      "!dist/**/*.map"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Madden-27-to-26-Converter.exe"
+    }
   }
 }

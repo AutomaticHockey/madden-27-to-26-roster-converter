@@ -5,47 +5,49 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>M27 → M26 Madden Converter</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2310151d'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='%2334d399' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%230A0B0A'/%3E%3Crect x='9' y='9' width='14' height='14' rx='2' fill='%232D7A56'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div class="bg-glow" aria-hidden="true"></div>
+<div class="app">
 
-<header class="topbar">
-  <div class="wrap topbar-inner">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg>
-      </span>
-      <div>
-        <h1>Madden Converter</h1>
-        <p>Madden 27 <span class="arrow">→</span> Madden 26 · PC</p>
-      </div>
-    </div>
-    <nav class="modes" id="modes" role="tablist" aria-label="Converter mode">
-      <button type="button" role="tab" class="mode" id="mode-roster" data-mode="roster" aria-controls="view-roster" aria-selected="true">
-        <span class="mode-title">Roster Converter</span><span class="mode-sub">ROSTER-*</span>
-      </button>
-      <button type="button" role="tab" class="mode" id="mode-draft" data-mode="draft" aria-controls="view-draft" aria-selected="false" tabindex="-1">
-        <span class="mode-title">Draft Class Converter</span><span class="mode-sub">CAREERDRAFT-*</span>
-      </button>
-    </nav>
+<aside class="sidebar" aria-label="Application">
+  <div class="side-head">
+    <span class="brand-name">Madden Converter</span>
+    <span class="tag">M27 &rarr; M26</span>
+  </div>
+  <div class="nav-label" id="navLabel">Tools</div>
+  <nav class="modes" id="modes" role="tablist" aria-orientation="vertical" aria-labelledby="navLabel">
+    <button type="button" role="tab" class="mode" id="mode-roster" data-mode="roster" aria-controls="view-roster" aria-selected="true">
+      <span class="mode-title">Roster Converter</span><span class="mode-sub">ROSTER-*</span>
+    </button>
+    <button type="button" role="tab" class="mode" id="mode-draft" data-mode="draft" aria-controls="view-draft" aria-selected="false" tabindex="-1">
+      <span class="mode-title">Draft Class Converter</span><span class="mode-sub">CAREERDRAFT-*</span>
+    </button>
+  </nav>
+  <div class="side-foot">
     <div class="health" id="health" role="status" aria-live="polite">
       <span class="dot" aria-hidden="true"></span><span id="healthText">Checking engine…</span>
     </div>
+    <span class="ver">v1.0</span>
   </div>
+</aside>
+
+<div class="workspace" id="workspace">
+<header class="worktop">
+  <h1 id="toolTitle">Roster Converter</h1>
+  <span class="sub" id="toolSub">Convert a Madden 27 roster to Madden 26 (PC) using your M26 roster as the base.</span>
 </header>
 
-<main class="wrap">
+<main class="content">
 
 <div id="view-roster" role="tabpanel" aria-labelledby="mode-roster">
 
   <section class="steps" aria-labelledby="s1">
     <div class="section-head">
-      <span class="step-num">1</span>
       <div>
-        <h2 id="s1">Load your rosters</h2>
-        <p>Drop each file or click to browse. Everything runs locally on this computer — nothing is uploaded to the internet.</p>
+        <h2 id="s1">Source rosters</h2>
+        <p>Drop each file or click to browse. Runs locally — nothing is uploaded.</p>
       </div>
     </div>
 
@@ -68,14 +70,13 @@
 
   <section class="steps" aria-labelledby="s2">
     <div class="section-head">
-      <span class="step-num">2</span>
       <div>
-        <h2 id="s2">Conversion options</h2>
+        <h2 id="s2">Options</h2>
         <p>Defaults work for most people.</p>
       </div>
     </div>
 
-    <div class="panel options">
+    <div class="options">
       <fieldset class="opt-group">
         <legend>Matched player visuals</legend>
         <div class="radio-grid">
@@ -132,7 +133,6 @@
 
   <section class="steps" aria-labelledby="s3">
     <div class="section-head">
-      <span class="step-num">3</span>
       <div>
         <h2 id="s3">Convert</h2>
         <p id="convertHint">Load a valid Madden 27 and Madden 26 roster to continue.</p>
@@ -156,7 +156,7 @@
 
   <section id="results" class="results" aria-labelledby="resultsTitle" hidden>
     <div class="section-head">
-      <span class="step-num step-done" aria-hidden="true">✓</span>
+      <span class="sq" aria-hidden="true"></span>
       <div>
         <h2 id="resultsTitle">Conversion complete</h2>
         <p id="resultsSub"></p>
@@ -232,10 +232,9 @@
 
   <section class="steps" aria-labelledby="d-s1">
     <div class="section-head">
-      <span class="step-num">1</span>
       <div>
-        <h2 id="d-s1">Load your Madden 27 draft class</h2>
-        <p>Drop a <code>CAREERDRAFT-*</code> file or click to browse. Everything runs locally on this computer.</p>
+        <h2 id="d-s1">Source draft class</h2>
+        <p>Drop a <code>CAREERDRAFT-*</code> file or click to browse. Runs locally.</p>
       </div>
     </div>
 
@@ -253,14 +252,13 @@
 
   <section class="steps" aria-labelledby="d-s2">
     <div class="section-head">
-      <span class="step-num">2</span>
       <div>
-        <h2 id="d-s2">Conversion options</h2>
+        <h2 id="d-s2">Options</h2>
         <p>Defaults convert the class as-is. Adjust ratings only if the M27 class feels too strong.</p>
       </div>
     </div>
 
-    <div class="panel options">
+    <div class="options">
       <div class="field">
         <label for="d-name">Output draft class name <span class="muted">(optional)</span></label>
         <input type="text" id="d-name" maxlength="27" autocomplete="off" spellcheck="false" placeholder="e.g. M27Vanilla (leave blank to use source name)">
@@ -299,7 +297,6 @@
 
   <section class="steps" aria-labelledby="d-s3">
     <div class="section-head">
-      <span class="step-num">3</span>
       <div>
         <h2 id="d-s3">Convert</h2>
         <p id="d-convertHint">Load a valid Madden 27 draft class to continue.</p>
@@ -323,7 +320,7 @@
 
   <section id="d-results" class="results" aria-labelledby="d-resultsTitle" hidden>
     <div class="section-head">
-      <span class="step-num step-done" aria-hidden="true">✓</span>
+      <span class="sq" aria-hidden="true"></span>
       <div>
         <h2 id="d-resultsTitle">Draft class converted</h2>
         <p id="d-resultsSub"></p>
@@ -391,9 +388,11 @@
 
 </main>
 
-<footer class="wrap foot">
+<footer class="foot">
   <span>Files never leave this computer. Always keep a backup of your original saves.</span>
 </footer>
+</div><!-- /workspace -->
+</div><!-- /app -->
 
 <script src="app.js"></script>
 </body>
