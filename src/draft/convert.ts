@@ -401,6 +401,11 @@ export function convertDraftClass(m27Buffer: Buffer, options: DraftConvertOption
     fields.portraitId = portrait;
     pr.portraitsAssigned++;
 
+    // Avoid Madden's slow default qbStyle=0 on QBs (e.g. custom M27 classes that left throwing motion unset).
+    if (fields.position === 0 && fields.qbStyle === 0) {
+      fields.qbStyle = (seed % 13) + 1;
+    }
+
     ovrBefore += fields.ratings[0];
     fields.ratings = adjustRatings(fields.ratings, opts.ratingAdjustment, opts.adjustPhysicals, ratingStats);
     ovrAfter += fields.ratings[0];

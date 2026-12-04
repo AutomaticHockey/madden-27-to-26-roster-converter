@@ -15,8 +15,8 @@ import {
   type Rec,
 } from '../tdb2/record.ts';
 import type { TdbDocument, TdfField, TdfValue } from '../tdb2/types.ts';
-import { cloneFields, cloneValue, decodeBlobEntry, encodeBlobEntry, getBlobTable, getChvi } from './blob.ts';
-import { contractLayoutFromSchema, migrateContract, newContractStats } from './contracts.ts';
+import { cloneFields, cloneValue, decodeBlobEntry, encodeBlobEntry, getBlobTable, getChvi, getSourceVisuals } from './blob.ts';
+import { contractLayoutFromSchema, migrateContract, newContractStats, normalizeInlineContract } from './contracts.ts';
 import { matchPlayers } from './matcher.ts';
 import { bitWidthMax, extractRosterSchema, extractVisualCatalog, modeOf, type TableSchema } from './schema.ts';
 import { newVisualStats, omitDefaultsDeep, VisualSanitizer } from './visuals.ts';
@@ -29,6 +29,8 @@ export type { ConversionReport, ConvertOptions, MatchedVisualMode } from './type
 export const OUTPUT_TABLES = ['BLOB', 'DCHT', 'DFTP', 'INJY', 'PLAY', 'PLGS', 'TEAM'] as const;
 /** Tables that only exist in Madden 27 and must never reach a Madden 26 roster. */
 export const M27_ONLY_TABLES = ['PRSN', 'PLCT', 'INJY'] as const;
+/** Header years accepted as a conversion source: Madden 24, 25 and 27. */
+export const SUPPORTED_SOURCE_YEARS = [2024, 2025, 2027] as const;
 
 const CONTRACT_FIELD_RE = /^(PCON|PCYL|PVCO|PTSA|PVTS|PSBO|PVSB|PCSA|PSA\d+|PSB\d+)$/;
 /** Fields whose M27 values are not meaningful for M26; matched players keep their M26 value. */
@@ -114,7 +116,9 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
   if (base.header.year !== 2026) {
     throw new ConversionError(`The base roster must be a Madden 26 roster (header year ${base.header.year}, ${gameFromYear(base.header.year)})`);
   }
-  if (src.header.year !== 2027) warnings.push(`Source roster header year is ${src.header.year} (${gameFromYear(src.header.year)}), expected 2027.`);
+  if (!(SUPPORTED_SOURCE_YEARS as readonly number[]).includes(src.header.year)) {
+    warnings.push(`Source roster header year is ${src.header.year} (${gameFromYear(src.header.year)}), expected Madden 24, 25 or 27 (2024 / 2025 / 2027).`);
+  }
   if (!src.checksumValid) warnings.push('Source roster checksum does not match its data (file may have been edited by a tool).');
   if (!base.checksumValid) warnings.push('Base roster checksum does not match its data.');
 
@@ -137,7 +141,12 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
   const m27PlayFields = fieldSetOf(m27Schema.tables.get('PLAY'));
   const strippedPlayFields = [...m27PlayFields].filter((f) => !playFields.has(f)).sort();
   const m26OnlyPlayFields = [...playFields].filter((f) => !m27PlayFields.has(f)).sort();
-  const restoreFields = [...new Set([...m26OnlyPlayFields, ...PREFER_M26_FIELDS].filter((f) => playFields.has(f) && !CONTRACT_FIELD_RE.test(f)))];
+  // Integer fields with a single value across every M26 record (e.g. TR* = 1, PLPO = 99). Older games
+  // use different encodings for some of them (M24 TRxx = 0/1 flags, TRCB 1..5), so M26's value wins.
+  const m26ConstantFields = [...playSchema]
+    .filter(([f, st]) => st.type === 0 && st.count === m26Play.length && st.min === st.max && f !== 'PGID' && !CONTRACT_FIELD_RE.test(f))
+    .map(([f]) => f);
+  const restoreFields = [...new Set([...m26OnlyPlayFields, ...PREFER_M26_FIELDS, ...m26ConstantFields].filter((f) => playFields.has(f) && !CONTRACT_FIELD_RE.test(f)))];
   const layout = contractLayoutFromSchema(playFields);
   // Integer fields every M26 record carries with a non-zero value (e.g. PDPI): 0 is outside M26's domain.
   const neverZeroFields = [...playSchema]
@@ -185,11 +194,13 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
 
   // ---- 2. matching ------------------------------------------------------------------------
   const match = matchPlayers(m27Play, m26Play);
+  // M27 keeps contracts in PLCT; M24 / M25 (like M26) keep them inline on PLAY.
+  const contractsFromPlct = getTableRows(m27, 'PLCT') !== undefined;
   const plct = new Map<number, Rec>();
   for (const r of rowsAsRecs(m27, 'PLCT')) plct.set(getInt(r, 'PGID'), r);
   const contractStats = newContractStats();
 
-  const m27Blobs = getBlobTable(m27);
+  const srcVisuals = getSourceVisuals(m27);
   const m26Blobs = getBlobTable(m26);
   if (!m26Blobs) throw new ConversionError('Base roster has no BLOB table');
   const validPsxp = new Set<number>();
@@ -255,19 +266,22 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
       }
     }
 
-    migrateContract(out, plct.get(pgid), layout, contractStats, label);
+    if (contractsFromPlct) migrateContract(out, plct.get(pgid), layout, contractStats, label);
+    else normalizeInlineContract(out, layout, contractStats, label);
 
     // ---- visuals ----
     let fields: TdfField[];
-    const m27Gz = m27Blobs?.entries.get(pgid);
+    const hasSrcVisual = srcVisuals?.has(pgid) ?? false;
     const m26Gz = baseRow ? m26Blobs.entries.get(getInt(baseRow, 'PGID')) : undefined;
     let fromBase = false;
-    if (m26Gz && (mode === 'keep-m26' || !m27Gz)) {
+    let fromLegacy = false;
+    if (m26Gz && (mode === 'keep-m26' || !hasSrcVisual)) {
       fields = decodeBlobEntry(m26Gz);
       fromBase = true;
       visualStats.blobsFromM26++;
-    } else if (m27Gz) {
-      fields = visuals.sanitizeTopLevel(decodeBlobEntry(m27Gz));
+    } else if (hasSrcVisual) {
+      fields = visuals.sanitizeTopLevel(srcVisuals!.get(pgid)!);
+      fromLegacy = srcVisuals!.legacy;
       visualStats.blobsFromM27++;
     } else {
       // No visuals at all: borrow a base-roster template from the same position.
@@ -283,6 +297,7 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
     const chvi = getChvi(fields)!;
 
     if (!fromBase) {
+      if (fromLegacy) visuals.normalizeLegacyChvi(chvi);
       visuals.sanitizeChvi(chvi, new Set(['CNID', 'CJNO', 'GNHD', 'HINC', 'WLBS']));
       visuals.sanitizeLoadouts(chvi, true);
       const baseChvi = m26Gz ? getChvi(decodeBlobEntry(m26Gz)) : undefined;
@@ -392,8 +407,30 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
   };
 
   const dcht = simpleTable('DCHT', rowsAsRecs(m27, 'DCHT'), (r) => validPgids.has(getInt(r, 'PGID')));
-  const dftp = simpleTable('DFTP', rowsAsRecs(m27, 'DFTP'));
+  // Madden 24 rosters have no DFTP table: keep the base roster's draft picks so M26 always gets one.
+  const dftpFromBase = getTableRows(m27, 'DFTP') === undefined && getTableRows(m26, 'DFTP') !== undefined;
+  const dftp = simpleTable('DFTP', rowsAsRecs(dftpFromBase ? m26 : m27, 'DFTP'));
+  if (dftpFromBase) tableStripped.DFTP = [];
   const team = simpleTable('TEAM', rowsAsRecs(m27, 'TEAM'));
+  // TEAM fields that only exist in M26 (e.g. TMAN for M24 / M25 sources): copy them from the base team.
+  const teamFieldsFilled: Record<string, number> = {};
+  {
+    const srcTeamFields = fieldSetOf(m27Schema.tables.get('TEAM'));
+    const m26OnlyTeamFields = [...fieldSetOf(m26Schema.tables.get('TEAM'))].filter((f) => !srcTeamFields.has(f));
+    if (m26OnlyTeamFields.length) {
+      const baseTeams = new Map(rowsAsRecs(m26, 'TEAM').map((r) => [getInt(r, 'TGID'), r]));
+      for (const r of team.rows) {
+        const b = baseTeams.get(getInt(r, 'TGID'));
+        if (!b) continue;
+        for (const f of m26OnlyTeamFields) {
+          const v = b.get(f);
+          if (!v || r.has(f)) continue;
+          r.set(f, cloneValue(v));
+          teamFieldsFilled[f] = (teamFieldsFilled[f] ?? 0) + 1;
+        }
+      }
+    }
+  }
 
   // PLGS: preserved from the base roster; PGIDs remapped to the matched M27 player.
   let plgs: { rows: Rec[]; dropped: number; remapped: number } | undefined;
@@ -481,6 +518,8 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
       rosterName: src.header.name,
       checksumValid: src.checksumValid,
       players: m27Play.length,
+      visualTable: srcVisuals?.kind ?? null,
+      contractSource: contractsFromPlct ? 'PLCT' : 'PLAY',
       tables: Object.fromEntries([...m27.fields].map((f) => [f.tag, m27Schema.rowCounts.get(f.tag) ?? 1])),
     },
     base: {
@@ -509,7 +548,7 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
       emitted: outFields.map((f) => f.tag),
       droppedFromSource: droppedTables,
       fieldsStripped: tableStripped,
-      fieldsRestoredFromBase: [...new Set([...m26OnlyPlayFields, ...PREFER_M26_FIELDS.filter((f) => playFields.has(f))])],
+      fieldsRestoredFromBase: restoreFields,
       fieldsZeroFilled,
     },
     players: {
@@ -532,8 +571,8 @@ export function convertRoster(m27Buffer: Buffer, m26BaseBuffer: Buffer, options:
       iscnCleared,
     },
     depthChart: { kept: dcht.rows.length, droppedOrphans: dcht.dropped },
-    draftPicks: { kept: dftp.rows.length },
-    teams: { kept: team.rows.length },
+    draftPicks: { kept: dftp.rows.length, fromBase: dftpFromBase },
+    teams: { kept: team.rows.length, fieldsFilledFromBase: teamFieldsFilled },
     legends: plgs ? { kept: plgs.rows.length, dropped: plgs.dropped, remapped: plgs.remapped } : null,
     injuries: injuryInfo,
     clamped: clamper.list(),

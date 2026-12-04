@@ -1,6 +1,7 @@
 import type { ContractStats } from './contracts.ts';
 import type { MatchMethod, PgidCollision } from './matcher.ts';
 import type { VisualStats } from './visuals.ts';
+import type { SourceVisualKind } from './blob.ts';
 
 export type MatchedVisualMode = 'keep-m26' | 'm27-equipment-m26-face';
 
@@ -39,11 +40,18 @@ export interface RosterSummary {
   tables: Record<string, number>;
 }
 
+export interface SourceRosterSummary extends RosterSummary {
+  /** Where the source keeps character visuals: BLOB (M26/M27), PLEX (M25), CVPM (M24). */
+  visualTable: SourceVisualKind | null;
+  /** Where the source keeps contracts: PLCT table (M27) or inline on PLAY (M24 / M25). */
+  contractSource: 'PLCT' | 'PLAY';
+}
+
 export interface ConversionReport {
   generatedAt: string;
   durationMs: number;
   options: { matchedVisualMode: MatchedVisualMode; includeInjuries: boolean; genericPortraits: boolean };
-  source: RosterSummary;
+  source: SourceRosterSummary;
   base: RosterSummary;
   output: {
     game: string;
@@ -83,8 +91,10 @@ export interface ConversionReport {
   portraits: { keptFromM26: number; keptFromM27: number; genericAssigned: number; reset: number };
   visuals: VisualStats & { asnmNotInBase: number; iscnCleared: number };
   depthChart: { kept: number; droppedOrphans: number };
-  draftPicks: { kept: number };
-  teams: { kept: number };
+  /** fromBase: the source had no DFTP table (Madden 24), so the base roster's draft picks were kept. */
+  draftPicks: { kept: number; fromBase: boolean };
+  /** fieldsFilledFromBase: M26-only TEAM fields copied from the base roster's team (by TGID). */
+  teams: { kept: number; fieldsFilledFromBase: Record<string, number> };
   legends: { kept: number; dropped: number; remapped: number } | null;
   injuries: { requested: boolean; included: boolean; rows: number; dropped: number; sourceRows: number };
   clamped: ClampRecord[];

@@ -1,7 +1,7 @@
 {
   "name": "m27-to-m26-converter",
   "version": "1.0.0",
-  "description": "Convert Madden 27 PC roster files to Madden 26 PC roster format",
+  "description": "Convert Madden 24, 25 and 27 PC roster files to Madden 26 PC roster format",
   "author": "automatichockey",
   "type": "module",
   "private": true,

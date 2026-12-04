@@ -16,3 +16,16 @@ let m26: Buffer | undefined;
 let m27: Buffer | undefined;
 export const readM26 = (): Buffer => (m26 ??= fs.readFileSync(M26_PATH));
 export const readM27 = (): Buffer => (m27 ??= fs.readFileSync(M27_PATH));
+
+/** Older-game sample rosters (read-only). Override with M24_ROSTER / M25_ROSTER env vars. */
+export const M24_PATH = process.env.M24_ROSTER ?? path.join(root, 'Madden 24 roster', 'ROSTER-Official');
+export const M25_PATH = process.env.M25_ROSTER ?? path.join(root, 'Madden 25 roster', 'ROSTER-Official');
+export const legacySkipReason = (p: string): string | false =>
+  fs.existsSync(M26_PATH) && fs.existsSync(p) ? false : `sample rosters not found (${M26_PATH}, ${p})`;
+
+const legacyCache = new Map<string, Buffer>();
+export const readRoster = (p: string): Buffer => {
+  let b = legacyCache.get(p);
+  if (!b) legacyCache.set(p, (b = fs.readFileSync(p)));
+  return b;
+};

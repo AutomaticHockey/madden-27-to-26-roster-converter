@@ -1,12 +1,13 @@
-# Madden 27 → Madden 26 Roster Converter
+# Madden 24 / 25 / 27 → Madden 26 Roster Converter
 
-Convert any **Madden NFL 27** PC roster file into a valid, ready-to-load **Madden NFL 26** PC roster file — **no Frosty mods, no going offline**, just a clean save-file conversion with a local drag-and-drop GUI and CLI.
+Convert any **Madden NFL 24, 25 or 27** PC roster file into a valid, ready-to-load **Madden NFL 26** PC roster file — **no Frosty mods, no going offline**, just a clean save-file conversion with a local drag-and-drop GUI and CLI.
 
 ## Features
 - **Local Drag-and-Drop Web GUI** (`Start-Converter.bat`) — zero external runtime dependencies, works 100% offline.
 - **Exact Binary Compatibility** — lossless `TDB2` reader/writer + `FBCHUNKS` container with verified CRC-32/BZIP2 checksums (exact 6,291,530-byte M26 output).
 - **Schema Whitelist & Blacklist** — automatically strips M27-only tables (`PRSN` Persona Engine, `PLCT`, and `INJY` by default) and M27-only fields (`PLAY.PLCE`, `TEAM.TPST`), while restoring M26 legacy traits (`TR*`) and visual fields (`PGHE`, `PSKI`, `PSTY`).
 - **Contract Migration (`PLCT` → `PLAY`)** — maps M27's separate `PLCT` contract table back into M26's inline `PLAY` salary/bonus fields, recalculates cap hits, and clamps 8-year deals to M26's 7-year limit.
+- **Madden 24 & 25 Sources** — M25 visuals (top-level `PLEX`, gzipped `CHVI`) and M24 visuals (top-level `CVPM`, plain `CHVI` structs) are wrapped into M26 `BLOB` entries (`CHAN` + `CHVI`). Legacy gear slots are renumbered to M26 slots (helmet `61→106`, facemask `1→0`, socks `8→109`, gloves `22/23→114/115`, ...; see `LEGACY_SLOT_REMAP` in `src/converter/visuals.ts`), legacy loadout keys (`LDPO`, `LTAG`) and CHVI keys (`CJOV`, `COMB`, `CTAG`, `PSDB`) are stripped, and missing outfits get M26 default gear. Contracts are already inline on `PLAY`, so they are kept (only clamped to 7 years with totals / cap hit checked). M24 has no `DFTP` table, so the base roster's 672 draft picks are kept. M26-only `TEAM.TMAN` comes from the base team. `TR*` fields (constant `1` in M26, 0/1 flags in M24) use the M26 value.
 - **Safe Player Matching** — matches players across `PGID`, name, birthdate, and college to handle EA's reused `PGID` collisions and name updates.
 - **Equipment & Face Sanitization** — preserves existing players' M26 face scans/outfits (or optionally applies sanitized M27 gear), strips M27-only equipment slots (balaclavas, turtlenecks, gold shield, pants style, etc.), and remaps M27-only gear assets to the closest valid M26 equivalents.
 - **Generic 3D Head Portraits** — assigns matching M26 3D generic face portraits to new players/rookies without M26 photos instead of black silhouettes.
@@ -15,7 +16,7 @@ Convert any **Madden NFL 27** PC roster file into a valid, ready-to-load **Madde
 Requires **Node.js 22.18+** (tested on Node 24).
 
 1. Double-click **`Start-Converter.bat`** (first run installs TypeScript and builds automatically, then opens `http://localhost:3456`).
-2. Drop your **Madden 27 roster file** on the left and a **Madden 26 base roster file** (from `Documents\Madden NFL 26\saves\`) on the right.
+2. Drop your **Madden 24, 25 or 27 roster file** on the left and a **Madden 26 base roster file** (from `Documents\Madden NFL 26\saves\`) on the right.
 3. Click **Convert to Madden 26** → **Download Converted Roster**.
 4. Copy the downloaded `ROSTER-*` file into `Documents\Madden NFL 26\saves\` and load it in Madden 26.
 
@@ -33,7 +34,7 @@ The same GUI also ships as a standalone Electron desktop app. It needs no Node.j
 npm install
 npm run build
 npm test
-npm run cli -- --m27 <ROSTER-M27> --m26 <ROSTER-M26> --out <ROSTER-OUT> [--visual-mode keep-m26|m27-equipment-m26-face] [--include-injuries] [--report report.json]
+npm run cli -- --m27 <ROSTER-M24|M25|M27> --m26 <ROSTER-M26> --out <ROSTER-OUT> [--visual-mode keep-m26|m27-equipment-m26-face] [--include-injuries] [--report report.json]
 npm run cli -- --draft <CAREERDRAFT-M27> [--out <CAREERDRAFT-OUT>] [--rating-adjust -5] [--adjust-physicals] [--name E2M2027]
 npm run cli -- --inspect <ROSTER-* | CAREERDRAFT-*>
 npm start          # starts local GUI server on http://localhost:3456

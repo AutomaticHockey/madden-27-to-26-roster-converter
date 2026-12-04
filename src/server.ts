@@ -226,7 +226,7 @@ export function createServer(opts: ServerOptions = {}): http.Server {
       const form = await readForm(req);
       const m27 = await fileField(form, 'm27');
       const m26 = await fileField(form, 'm26');
-      if (!m27 || !m26) throw new HttpError(400, 'Both "m27" and "m26" roster files are required');
+      if (!m27 || !m26) throw new HttpError(400, 'Both the source roster ("m27" field: Madden 24, 25 or 27) and the "m26" base roster are required');
       const options = parseOptions(form);
       let result;
       try {
@@ -311,6 +311,6 @@ if (isMain) {
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
   const host = process.env.HOST ?? '127.0.0.1';
   createServer().listen(port, host, () => {
-    console.log(`M27 -> M26 roster converter running at http://localhost:${port}`);
+    console.log(`M24/M25/M27 -> M26 roster converter running at http://localhost:${port}`);
   });
 }

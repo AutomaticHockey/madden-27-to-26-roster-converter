@@ -12,19 +12,20 @@ function isDraftClass(buf: Buffer): boolean {
   return buf.length >= 0x46 && buf.toString('latin1', 0, 8) === 'FBCHUNKS' && buf.readUInt32LE(0x0a) === 0x34;
 }
 
-const USAGE = `Madden 27 -> Madden 26 roster converter
+const USAGE = `Madden 24 / 25 / 27 -> Madden 26 roster converter
 
 Usage:
-  m27-to-m26 --m27 <ROSTER-M27> --m26 <ROSTER-M26-BASE> --out <OUTPUT> [options]
+  m27-to-m26 --m27 <ROSTER-M24|M25|M27> --m26 <ROSTER-M26-BASE> --out <OUTPUT> [options]
   m27-to-m26 --draft <CAREERDRAFT-M27> [--out <OUTPUT>] [--rating-adjust <n>] [--adjust-physicals] [--name <name>]
   m27-to-m26 --inspect <ROSTER | CAREERDRAFT>
 
 Options:
-  --m27 <path>             Madden 27 source roster (FBCHUNKS)
+  --m27 <path>             Source roster to convert: Madden 24, 25 or 27 (FBCHUNKS)
+  --source <path>          Alias of --m27
   --m26 <path>             Madden 26 base roster used for schema, faces, gear and portraits
   --out <path>             Output Madden 26 roster file (default: <m27 name>-M26 next to the source)
   --visual-mode <mode>     keep-m26 (default) | m27-equipment-m26-face
-  --include-injuries       Carry over the M27 INJY table (default: off)
+  --include-injuries       Carry over the source INJY table (default: off)
   --name <roster name>     Override the roster name stored in the file header
   --report <path>          Write the full JSON conversion report to this path
   --json                   Print the full report as JSON instead of a summary
@@ -60,6 +61,7 @@ function main(): void {
       args: joinNegativeValues(process.argv.slice(2)),
       options: {
         m27: { type: 'string' },
+        source: { type: 'string' },
         m26: { type: 'string' },
         out: { type: 'string', short: 'o' },
         'visual-mode': { type: 'string' },
@@ -96,7 +98,8 @@ function main(): void {
     return;
   }
 
-  if (!args.m27) fail('--m27 is required');
+  args.m27 ??= args.source;
+  if (!args.m27) fail('--m27 (or --source) is required');
   if (!args.m26) fail('--m26 is required');
   const mode = (args['visual-mode'] ?? 'keep-m26') as MatchedVisualMode;
   if (mode !== 'keep-m26' && mode !== 'm27-equipment-m26-face') fail(`invalid --visual-mode "${mode}"`);
@@ -122,9 +125,12 @@ function main(): void {
     `  Tables:     ${report.tables.emitted.join(', ')} (dropped: ${report.tables.droppedFromSource.join(', ') || 'none'})`,
     `  Players:    ${p.outputPlayers} (${p.matched} matched to M26, ${p.newPlayers} new; ${p.pgidCollisions} PGID collisions)`,
     `  Matched by: ${Object.entries(p.matchedBy).map(([k, v]) => `${k}=${v}`).join(', ')}`,
-    `  Contracts:  ${report.contracts.fromPlct} from PLCT, ${report.contracts.noContract} without contract, ${report.contracts.yearsClamped} clamped`,
-    `  Visuals:    ${report.visuals.blobsFromM26} from M26, ${report.visuals.blobsFromM27} sanitised from M27, ${report.visuals.itanRemapped} assets remapped, ${report.visuals.genrRemapped} heads remapped`,
-    `  Portraits:  ${report.portraits.keptFromM26} kept (M26), ${report.portraits.keptFromM27} kept (M27), ${report.portraits.genericAssigned} generic 3D heads, ${report.portraits.reset} silhouette`,
+    report.source.contractSource === 'PLCT'
+      ? `  Contracts:  ${report.contracts.fromPlct} from PLCT, ${report.contracts.noContract} without contract, ${report.contracts.yearsClamped} clamped`
+      : `  Contracts:  ${report.contracts.inlineKept} kept from source PLAY, ${report.contracts.noContract} without contract, ${report.contracts.yearsClamped} clamped`,
+    `  Visuals:    ${report.visuals.blobsFromM26} from M26, ${report.visuals.blobsFromM27} sanitised from source ${report.source.visualTable ?? '(none)'}, ${report.visuals.legacySlotsRemapped} legacy slots renumbered, ${report.visuals.itanRemapped} assets remapped, ${report.visuals.genrRemapped} heads remapped`,
+    `  Portraits:  ${report.portraits.keptFromM26} kept (M26), ${report.portraits.keptFromM27} kept (source), ${report.portraits.genericAssigned} generic 3D heads, ${report.portraits.reset} source portraits not valid in M26`,
+    ...(report.draftPicks.fromBase ? [`  Draft picks: ${report.draftPicks.kept} kept from the M26 base (source has no DFTP table)`] : []),
     ...report.warnings.map((w) => `  Warning:    ${w}`),
   ];
   process.stdout.write(`${lines.join('\n')}\n`);

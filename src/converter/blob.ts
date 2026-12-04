@@ -91,3 +91,84 @@ export function cloneValue<T extends TdfValue>(v: T): T {
 export function cloneFields(fields: TdfField[]): TdfField[] {
   return fields.map((f) => ({ tag: f.tag, value: cloneValue(f.value) }));
 }
+
+/**
+ * Source visual tables across Madden years, normalised to the M26 BLBM entry layout
+ * (`[CHAN { CHAN {} }, CHVI { ... }]`):
+ *   - 'BLOB' (Madden 26 / 27): BLOB.BLBM map<PGID, gzip(TDB2 { CHAN, CHVI })>
+ *   - 'PLEX' (Madden 25):      top-level map<PGID, gzip(TDB2 { CHVI })>  (no CHAN wrapper)
+ *   - 'CVPM' (Madden 24):      top-level map<PGID, CHVI struct>          (uncompressed)
+ */
+export type SourceVisualKind = 'BLOB' | 'PLEX' | 'CVPM';
+
+export interface SourceVisuals {
+  kind: SourceVisualKind;
+  /** True for the pre-M26 layouts (PLEX / CVPM) that use the legacy gear slot numbering. */
+  legacy: boolean;
+  size: number;
+  has(pgid: number): boolean;
+  /** Fresh, normalised `[CHAN, CHVI]` field list for a player (undefined when absent). */
+  get(pgid: number): TdfField[] | undefined;
+}
+
+/** Top-level tables that hold character visuals in older rosters; never emitted to M26. */
+export const LEGACY_VISUAL_TABLES = ['PLEX', 'CVPM'] as const;
+
+const CHVI_HINT_TAGS = new Set(['ASNM', 'CNID', 'GENR', 'LOUT']);
+
+/** Wrap a bare CHVI payload into the M26 `[CHAN { CHAN {} }, CHVI]` layout. */
+export function wrapChvi(payload: TdfField[] | TdfStruct): TdfField[] {
+  let fields: TdfField[];
+  if (Array.isArray(payload)) {
+    const hasChvi = payload.some((f) => f.tag === 'CHVI' && f.value.type === 3);
+    // PLEX entries normally carry a CHVI struct; tolerate bare CHVI fields at the top level too.
+    fields = hasChvi || !payload.some((f) => CHVI_HINT_TAGS.has(f.tag)) ? payload : [{ tag: 'CHVI', value: { type: 3, fields: payload } }];
+  } else {
+    fields = [{ tag: 'CHVI', value: payload }];
+  }
+  if (!fields.some((f) => f.tag === 'CHAN')) {
+    fields = [{ tag: 'CHAN', value: { type: 3, fields: [{ tag: 'CHAN', value: { type: 3, fields: [] } }] } }, ...fields];
+  }
+  return fields;
+}
+
+function topLevelMap(doc: TdbDocument, tag: string): TdfMap | undefined {
+  const v = doc.fields.find((f) => f.tag === tag)?.value;
+  return v?.type === 5 ? v : undefined;
+}
+
+export function getSourceVisuals(doc: TdbDocument): SourceVisuals | undefined {
+  const blob = getBlobTable(doc);
+  if (blob) {
+    return {
+      kind: 'BLOB',
+      legacy: false,
+      size: blob.entries.size,
+      has: (pgid) => blob.entries.has(pgid),
+      get: (pgid) => {
+        const gz = blob.entries.get(pgid);
+        return gz ? decodeBlobEntry(gz) : undefined;
+      },
+    };
+  }
+  for (const kind of ['PLEX', 'CVPM'] as const) {
+    const m = topLevelMap(doc, kind);
+    if (!m) continue;
+    const entries = new Map<number, TdfValue>();
+    for (const [k, v] of m.entries) if (k.type === 0 && (v.type === 2 || v.type === 3)) entries.set(k.value, v);
+    return {
+      kind,
+      legacy: true,
+      size: entries.size,
+      has: (pgid) => entries.has(pgid),
+      get: (pgid) => {
+        const v = entries.get(pgid);
+        if (!v) return undefined;
+        if (v.type === 2) return wrapChvi(decodeBlobEntry(v.value));
+        if (v.type === 3) return wrapChvi(cloneValue(v));
+        return undefined;
+      },
+    };
+  }
+  return undefined;
+}

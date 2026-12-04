@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>M27 → M26 Madden Converter</title>
+<title>M24–27 → M26 Madden Converter</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%230A0B0A'/%3E%3Crect x='9' y='9' width='14' height='14' rx='2' fill='%232D7A56'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -14,7 +14,7 @@
 <aside class="sidebar" aria-label="Application">
   <div class="side-head">
     <span class="brand-name">Madden Converter</span>
-    <span class="tag">M27 &rarr; M26</span>
+    <span class="tag">M24&ndash;27 &rarr; M26</span>
   </div>
   <div class="nav-label" id="navLabel">Tools</div>
   <nav class="modes" id="modes" role="tablist" aria-orientation="vertical" aria-labelledby="navLabel">
@@ -36,7 +36,7 @@
 <div class="workspace" id="workspace">
 <header class="worktop">
   <h1 id="toolTitle">Roster Converter</h1>
-  <span class="sub" id="toolSub">Convert a Madden 27 roster to Madden 26 (PC) using your M26 roster as the base.</span>
+  <span class="sub" id="toolSub">Convert a Madden 24, 25, or 27 roster to Madden 26 (PC) using your M26 roster as the base.</span>
 </header>
 
 <main class="content">
@@ -84,14 +84,14 @@
             <input type="radio" name="visualMode" value="keep-m26" checked>
             <span class="rc-body">
               <span class="rc-title">Keep Madden 26 visuals <span class="pill pill-green">Recommended</span></span>
-              <span class="rc-desc">Preserves existing players' M26 face scans and outfits, syncing jersey numbers and names from M27. Only brand-new players use sanitized M27 gear.</span>
+              <span class="rc-desc">Preserves existing players' M26 face scans and outfits, syncing jersey numbers and names from the source roster. Only brand-new players use sanitized source gear.</span>
             </span>
           </label>
           <label class="radio-card">
             <input type="radio" name="visualMode" value="m27-equipment-m26-face">
             <span class="rc-body">
-              <span class="rc-title">Sanitized M27 equipment + M26 face</span>
-              <span class="rc-desc">Keeps M26 face scans and portraits, applies M27 equipment. Incompatible M27-only gear is remapped to the closest M26 equivalent.</span>
+              <span class="rc-title">Sanitized source equipment + M26 face</span>
+              <span class="rc-desc">Keeps M26 face scans and portraits, applies the source roster's equipment. Incompatible gear is remapped to the closest M26 equivalent.</span>
             </span>
           </label>
         </div>
@@ -100,7 +100,7 @@
       <div class="opt-row">
         <div class="field">
           <label for="rosterName">Output roster name <span class="muted">(optional)</span></label>
-          <input type="text" id="rosterName" maxlength="27" autocomplete="off" spellcheck="false" placeholder="e.g. M27Vanilla (leave blank to use source name)">
+          <input type="text" id="rosterName" maxlength="27" autocomplete="off" spellcheck="false" placeholder="e.g. MyRoster (leave blank to use source name)">
           <div class="field-foot"><span class="muted" id="namePreview">Saves as ROSTER-&lt;name&gt; — what Madden 26 shows in Load Roster.</span><span class="muted" id="nameCount">0 / 27</span></div>
         </div>
 
@@ -135,7 +135,7 @@
     <div class="section-head">
       <div>
         <h2 id="s3">Convert</h2>
-        <p id="convertHint">Load a valid Madden 27 and Madden 26 roster to continue.</p>
+        <p id="convertHint">Load a valid Madden 24, 25, or 27 source roster and a Madden 26 base roster to continue.</p>
       </div>
     </div>
 

@@ -233,7 +233,7 @@ describe('Madden 26 draft class: CAREERDRAFT-GEMINIDRAFT', { skip: skipM26 }, ()
 });
 
 /** Fields that the converter is allowed to change. Everything else must be copied 1:1. */
-const CHANGED_FIELDS = new Set<keyof ProspectFields>(['portraitId', 'assetName', 'bodyType', 'traitPredictability', 'unkByte143', 'm27Extra']);
+const CHANGED_FIELDS = new Set<keyof ProspectFields>(['portraitId', 'assetName', 'bodyType', 'traitPredictability', 'unkByte143', 'm27Extra', 'qbStyle']);
 
 for (const name of M27_NAMES) {
   describe(`Madden 27 -> Madden 26: ${name}`, { skip: skipM27 }, () => {
@@ -318,6 +318,8 @@ for (const name of M27_NAMES) {
           assert.deepEqual(b[k], a[k], `prospect ${i} field ${k}`);
         }
         assert.equal(b.bodyType, a.bodyType === 4 ? 1 : a.bodyType);
+        if (a.position === 0 && a.qbStyle === 0) assert.ok(b.qbStyle >= 1 && b.qbStyle <= 13, `QB ${i} qbStyle=${b.qbStyle}`);
+        else assert.equal(b.qbStyle, a.qbStyle, `prospect ${i} qbStyle`);
         const json = JSON.parse(p.jsonText);
         assert.equal(json.bodyType, b.bodyType ? ['Standard', 'Thin', 'Muscular', 'Heavy'][b.bodyType] : undefined);
       });

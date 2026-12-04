@@ -1,4 +1,4 @@
-/* M27 → M26 Roster Converter — local web GUI (no dependencies, works offline). */
+/* M24 / M25 / M27 → M26 Roster Converter — local web GUI (no dependencies, works offline). */
 (() => {
   'use strict';
 
@@ -63,12 +63,12 @@
   // ───────────────────────── state ─────────────────────────
   const SLOTS = {
     m27: {
-      tag: 'Madden 27', title: 'Madden 27 Source Roster', sub: 'The roster you want to convert (FBCHUNKS, year 2027).',
-      expectYear: 2027,
+      tag: 'M24–M27', title: 'Source Roster (M24 / M25 / M27)', sub: 'Madden 24, 25, or 27 roster file to convert into Madden 26.',
+      expectYears: [2024, 2025, 2027], need: 'Madden 24, 25, or 27',
     },
     m26: {
       tag: 'Madden 26', title: 'Madden 26 Base Roster', sub: 'Your existing Madden 26 roster used as the base (FBCHUNKS, year 2026).',
-      expectYear: 2026,
+      expectYears: [2026], need: 'Madden 26',
     },
   };
   const state = {
@@ -100,17 +100,17 @@
   function judge(slot, data) {
     if (!data) return { level: 'error', message: 'No inspection result was returned.' };
     if (data.error) return { level: 'error', message: `Not a valid FBCHUNKS roster file. ${data.error}` };
-    const want = SLOTS[slot].expectYear;
+    const want = SLOTS[slot].expectYears;
     const other = slot === 'm27' ? 'm26' : 'm27';
-    if (data.year !== want) {
-      if (data.year === SLOTS[other].expectYear) {
+    if (!want.includes(data.year)) {
+      if (SLOTS[other].expectYears.includes(data.year)) {
         return {
           level: 'error',
-          message: `This is a ${data.game} roster, but this slot needs ${SLOTS[slot].tag}. Drop it in the ${SLOTS[other].tag} card instead.`,
+          message: `This is a ${data.game} roster, but this slot needs ${SLOTS[slot].need}. Drop it in the ${SLOTS[other].title} card instead.`,
           swap: other,
         };
       }
-      return { level: 'error', message: `This looks like ${data.game || 'an unknown game'} (year ${data.year}). This slot needs a ${SLOTS[slot].tag} roster.` };
+      return { level: 'error', message: `This looks like ${data.game || 'an unknown game'} (year ${data.year}). This slot needs a ${SLOTS[slot].need} roster.` };
     }
     if (!data.checksumValid) return { level: 'warn', message: 'The checksum does not match the data. The file may be corrupted or edited — conversion can still be attempted.' };
     return { level: 'ok' };
@@ -233,10 +233,10 @@
     else if (canConvert()) hint.textContent = 'Ready. Your original files are never modified.';
     else if (['m27', 'm26'].some((k) => state[k].loading)) hint.textContent = 'Inspecting files…';
     else if (['m27', 'm26'].some((k) => state[k].verdict?.level === 'error')) hint.textContent = 'Fix the red error above to continue.';
-    else hint.textContent = 'Load a valid Madden 27 and Madden 26 roster to continue.';
+    else hint.textContent = 'Load a valid Madden 24, 25, or 27 source roster and a Madden 26 base roster to continue.';
 
     const ph = state.m27.info && !state.m27.info.error && state.m27.info.rosterName;
-    $('rosterName').placeholder = ph || 'e.g. M27Vanilla (leave blank to use source name)';
+    $('rosterName').placeholder = ph || 'e.g. MyRoster (leave blank to use source name)';
     if (typeof updateNamePreview === 'function') updateNamePreview();
   }
 
@@ -330,7 +330,7 @@
     });
     const describeClamp = (c) => {
       if (c.table === 'TEAM' && /^TRV\d+$/.test(c.field)) {
-        return `Madden 26 caps this internal team value at ${fmtInt(c.max)} (M27 allowed higher). Lowered automatically so it loads safely.`;
+        return `Madden 26 caps this internal team value at ${fmtInt(c.max)} (the source game allowed higher). Lowered automatically so it loads safely.`;
       }
       if (c.field === 'PCYL' || c.field === 'PCON') {
         return `Madden 26 caps contracts at ${fmtInt(c.max)} years. Shortened automatically with cap hit recalculated.`;
@@ -365,12 +365,15 @@
     const v = rep.visuals;
     const slotsStripped = sum(v.slotsStripped);
     const kept = rep.portraits.keptFromM26 + rep.portraits.keptFromM27;
+    const srcGame = rep.source.game || 'source';
+    const inline = rep.source.contractSource === 'PLAY';
+    const contractCount = inline ? rep.contracts.inlineKept : rep.contracts.fromPlct;
     const grid = $('kpiGrid');
     grid.replaceChildren(
-      kpi('Players converted', fmtInt(p.outputPlayers), `from ${fmtInt(p.sourcePlayers)} in the M27 roster`),
+      kpi('Players converted', fmtInt(p.outputPlayers), `from ${fmtInt(p.sourcePlayers)} in the ${srcGame} roster`),
       kpi('Matched vs new rookies', h('span', null, fmtInt(p.matched), h('small', null, ' / '), fmtInt(p.newPlayers)),
         h('span', null, h('span', { class: 'good' }, 'matched to M26'), ' · ', h('span', { class: 'new' }, 'brand-new'))),
-      kpi('Contracts migrated', fmtInt(rep.contracts.fromPlct), rep.contracts.noContract ? `${fmtInt(rep.contracts.noContract)} without a contract` : 'all rebuilt from M27 PLCT'),
+      kpi(inline ? 'Contracts kept' : 'Contracts migrated', fmtInt(contractCount), rep.contracts.noContract ? `${fmtInt(rep.contracts.noContract)} without a contract` : inline ? `all kept from ${srcGame}` : 'all rebuilt from M27 PLCT'),
       kpi('Equipment remaps', fmtInt(v.itanRemapped), `${fmtInt(slotsStripped)} slots stripped · ${fmtInt(v.itanDropped)} items dropped`),
       kpi('Portraits kept / generic', h('span', null, fmtInt(kept), h('small', null, ' / '), fmtInt(rep.portraits.genericAssigned ?? 0)),
         `${fmtInt(rep.portraits.keptFromM26)} M26 photos · ${fmtInt(rep.portraits.genericAssigned ?? 0)} generic 3D heads`),
@@ -392,7 +395,7 @@
     const zero = Object.entries(t.fieldsZeroFilled || {});
     return [
       block('Emitted tables', t.emitted.length, h('div', { class: 'chips' }, t.emitted.map((n) => h('span', { class: 'chip' }, h('b', null, n), h('span', null, fmtInt(rows[n] ?? 0) + ' rows'))))),
-      block('Dropped from M27', t.droppedFromSource.length, t.droppedFromSource.length
+      block(`Dropped from ${rep.source.game || 'source'}`, t.droppedFromSource.length, t.droppedFromSource.length
         ? h('div', { class: 'chips' }, t.droppedFromSource.map((n) => h('span', { class: 'chip drop' }, h('b', null, n), h('span', null, rep.source.tables[n] != null ? fmtInt(rep.source.tables[n]) + ' rows' : '')))) : empty('No tables were dropped.')),
       block('Stripped fields', stripped.length, stripped.length
         ? h('div', { class: 'field-list' }, stripped.map(([tn, fs]) => h('div', { class: 'field-item' }, h('span', { class: 'tname' }, tn), h('span', { class: 'fnames' }, fs.map((f) => h('code', null, f))))))
@@ -413,19 +416,20 @@
     const fixes = sortedEntries(v.chviValuesFixed);
     return [
       block('Visual sources', null, h('div', { class: 'kv' },
-        kvRow('Blobs kept from M26', v.blobsFromM26), kvRow('Blobs built from sanitized M27', v.blobsFromM27), kvRow('Blobs synthesized', v.blobsSynthesized),
-        kvRow('Loadouts dropped', v.loadoutsDropped), kvRow('Required slots added to new players', v.requiredSlotsAdded),
+        kvRow('Blobs kept from M26', v.blobsFromM26), kvRow(`Blobs built from sanitized ${rep.source.visualTable || 'source'}`, v.blobsFromM27), kvRow('Blobs synthesized', v.blobsSynthesized),
+        kvRow('Loadouts dropped / added', `${fmtInt(v.loadoutsDropped)} / ${fmtInt(v.loadoutsAdded ?? 0)}`), kvRow('Required slots added to new players', v.requiredSlotsAdded),
+        kvRow('Legacy gear slots renumbered', v.legacySlotsRemapped ?? 0),
         kvRow('Assets remapped / dropped', `${fmtInt(v.itanRemapped)} / ${fmtInt(v.itanDropped)}`))),
       block('Slots stripped', slots.length, slots.length
         ? h('div', { class: 'chips' }, slots.map(([n, c]) => h('span', { class: 'chip drop' }, h('b', null, n), h('span', null, fmtInt(c) + '×')))) : empty('No equipment slots were stripped.')),
       keys.length ? block('Keys stripped', keys.length, h('div', { class: 'chips' }, keys.map(([n, c]) => h('span', { class: 'chip drop' }, h('b', null, n), h('span', null, fmtInt(c) + '×'))))) : null,
-      block('M27 → M26 asset remaps', remaps.length, remaps.length
-        ? table(['M27 asset', '', 'M26 replacement', 'Count', 'Reason'],
+      block('Source → M26 asset remaps', remaps.length, remaps.length
+        ? table(['Source asset', '', 'M26 replacement', 'Count', 'Reason'],
           remaps.map(([from, r]) => [from, h('span', { class: 'arrow-cell' }, '→'), r.to ?? h('span', { class: 'muted' }, '(removed)'), fmtInt(r.count), r.reason]),
           { num: [3], mono: [0, 2], compact: true })
-        : empty('No M27-only assets needed remapping.')),
+        : empty('No source-only assets needed remapping.')),
       block('Generic head remaps', gen.length, gen.length
-        ? table(['M27 head', '', 'M26 head', 'Count'], gen.map(([from, r]) => [from, h('span', { class: 'arrow-cell' }, '→'), r.to, fmtInt(r.count)]), { num: [3], mono: [0, 2], compact: true })
+        ? table(['Source head', '', 'M26 head', 'Count'], gen.map(([from, r]) => [from, h('span', { class: 'arrow-cell' }, '→'), r.to, fmtInt(r.count)]), { num: [3], mono: [0, 2], compact: true })
         : empty('No generic heads were remapped.')),
       block('Face & skin fixes', null, h('div', { class: 'two-col' },
         h('div', { class: 'kv' }, kvRow('Generic heads remapped', v.genrRemapped), kvRow('Head assignments (GNHD)', v.gnhdAssigned), kvRow('Names regenerated (ASNM)', v.asnmRegenerated),
@@ -450,12 +454,12 @@
       block('Match method breakdown', fmtInt(p.matched) + ' matched', h('div', { class: 'bars' }, methods.map(([m, c]) =>
         h('div', { class: 'bar-row' }, h('span', { class: 'bl' }, METHOD_LABELS[m] || m), h('div', { class: 'bar-track' }, h('div', { class: 'bar-fill', style: `width:${(c / max) * 100}%` })), h('span', { class: 'bv' }, fmtInt(c)))))),
       block('Roster overview', null, h('div', { class: 'two-col' },
-        h('div', { class: 'kv' }, kvRow('M27 source players', p.sourcePlayers), kvRow('Output players', p.outputPlayers), kvRow('Matched to M26', p.matched), kvRow('New players (rookies)', p.newPlayers)),
-        h('div', { class: 'kv' }, kvRow('M26 players not in M27', p.basePlayersNotInSource), kvRow('Duplicate PGIDs skipped', p.duplicatePgidsSkipped), kvRow('PGID collisions', p.pgidCollisions),
-          kvRow('Draft picks kept', rep.draftPicks.kept)))),
+        h('div', { class: 'kv' }, kvRow(`${rep.source.game || 'Source'} players`, p.sourcePlayers), kvRow('Output players', p.outputPlayers), kvRow('Matched to M26', p.matched), kvRow('New players (rookies)', p.newPlayers)),
+        h('div', { class: 'kv' }, kvRow('M26 players not in source', p.basePlayersNotInSource), kvRow('Duplicate PGIDs skipped', p.duplicatePgidsSkipped), kvRow('PGID collisions', p.pgidCollisions),
+          kvRow(rep.draftPicks.fromBase ? 'Draft picks kept (from M26 base)' : 'Draft picks kept', rep.draftPicks.kept)))),
       block('PGID collisions', p.pgidCollisions, p.pgidCollisions
         ? [h('p', { class: 'note' }, 'EA re-used the same player ID for two different people. These were not matched by ID.'),
-          table(['PGID', 'Madden 27 player', 'Madden 26 player'], coll.map((c) => [String(c.pgid), c.m27Name, c.m26Name]), { mono: [0], compact: true }),
+          table(['PGID', `${rep.source.game || 'Source'} player`, 'Madden 26 player'], coll.map((c) => [String(c.pgid), c.m27Name, c.m26Name]), { mono: [0], compact: true }),
           p.pgidCollisions > coll.length ? h('p', { class: 'note' }, `Showing ${coll.length} of ${fmtInt(p.pgidCollisions)}.`) : null]
         : empty('No PGID collisions — every shared ID belongs to the same person.')),
       block('New players (sample)', p.newPlayers, p.newPlayerExamples.length
@@ -892,7 +896,7 @@
   // ───────────────────────── mode switcher ─────────────────────────
   const MODES = ['roster', 'draft'];
   const MODE_META = {
-    roster: { title: 'Roster Converter', sub: 'Convert a Madden 27 roster to Madden 26 (PC) using your M26 roster as the base.' },
+    roster: { title: 'Roster Converter', sub: 'Convert a Madden 24, 25, or 27 roster to Madden 26 (PC) using your M26 roster as the base.' },
     draft: { title: 'Draft Class Converter', sub: 'Convert a Madden 27 CAREERDRAFT-* draft class to Madden 26. No M26 base file needed.' },
   };
   function setMode(mode, focus) {
@@ -907,7 +911,7 @@
     }
     $('toolTitle').textContent = MODE_META[mode].title;
     $('toolSub').textContent = MODE_META[mode].sub;
-    document.title = `${MODE_META[mode].title} · M27 → M26 Madden Converter`;
+    document.title = `${MODE_META[mode].title} · M24–27 → M26 Madden Converter`;
     $('workspace').scrollTop = 0;
     try { history.replaceState(null, '', mode === 'draft' ? '#draft' : location.pathname + location.search); } catch { /* ignore */ }
   }
