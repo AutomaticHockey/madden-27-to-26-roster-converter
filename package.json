@@ -1,0 +1,21 @@
+{
+  "name": "m27-to-m26-converter",
+  "version": "1.0.0",
+  "description": "Convert Madden 27 PC roster files to Madden 26 PC roster format",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.18" },
+  "bin": { "m27-to-m26": "dist/cli.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test --test-reporter=spec \"tests/**/*.test.ts\"",
+    "cli": "node src/cli.ts",
+    "dev": "node --watch src/server.ts",
+    "start": "node dist/server.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
