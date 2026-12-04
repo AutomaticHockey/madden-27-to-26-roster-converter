@@ -25,13 +25,25 @@ npm install
 npm run build
 npm test
 npm run cli -- --m27 <ROSTER-M27> --m26 <ROSTER-M26> --out <ROSTER-OUT> [--visual-mode keep-m26|m27-equipment-m26-face] [--include-injuries] [--report report.json]
+npm run cli -- --draft <CAREERDRAFT-M27> [--out <CAREERDRAFT-OUT>] [--rating-adjust -5] [--adjust-physicals] [--name E2M2027]
+npm run cli -- --inspect <ROSTER-* | CAREERDRAFT-*>
 npm start          # starts local GUI server on http://localhost:3456
 ```
+
+## Draft Classes (`CAREERDRAFT-*`)
+Converts a Madden 27 draft class to Madden 26 from **one file** - no Madden 26 base file needed (a built-in M26 catalog lives in `src/draft/m26Catalog.ts`, regenerated with `node scripts/build-draft-catalog.ts <CAREERDRAFT-M26> <ROSTER-M26>`).
+
+- Container: uncompressed FBCHUNKS, 70-byte header (`0x16` save timestamp as 6 x u16, `0x22` 28-byte build string, `0x3E` dcVer 5 = M26 / 7 = M27, `0x42` prospect count), 455 fixed slots, zero padded, **no checksum**. M26 = 1,954,750 bytes (4,096-byte JSON + 200-byte struct), M27 = 2,673,650 bytes (5,632 + 244).
+- Struct: M27 `firstName` is 21 bytes (M26: 17), so `lastName..ratings..bodyType` shift by +4; M27 removed `traitPredictability` + one unknown byte (handedness onward shifts by +2) and appended 42 bytes of persona data. The 59-byte rating block is identical in order in both games.
+- Visuals: strips `skinTone`, `paletteMods`, `itemInstanceTag`, `transforms`, the `Head` (cyber face) loadout, duplicate loadouts and M27-only slots (tattoos, pants, shoe overrides, helmet flags, ...); remaps unknown assets to the closest M26 asset; replaces cyber faces with an M26 generic head of the same skin tone / hair / facial hair and writes its exact generic 3D portrait.
+- Ratings: optional `ratingAdjustment` (-15..+10). Physical and durability ratings (speed, acceleration, agility, change of direction, strength, jumping, injury, stamina, toughness) only move with `adjustPhysicals`. Results are clamped to 12..99, and a rating already outside that range never moves further out.
+- HTTP: `POST /api/draft/inspect` and `POST /api/draft/convert` (multipart field `draft`; options `draftName`, `ratingAdjustment`, `adjustPhysicals`), then `GET /api/download/:id`.
 
 ## Project Layout
 - `src/tdb2/` — Lossless Blaze TDF / TDB2 reader & writer, tag codec, record helpers
 - `src/fbchunks/` — FBCHUNKS container reader/writer and CRC-32/BZIP2 checksum
+- `src/draft/` — Draft class format types, parser/writer, built-in M26 catalog, `convertDraftClass()`, `inspectDraftClass()`
 - `src/converter/` — Schema & visual catalog extraction, player matcher, contract migrator, BLOB sanitizer, asset matcher, generic 3D head portrait lookup, `convertRoster()`, `inspectRoster()`
-- `src/cli.ts`, `src/server.ts` — CLI and local HTTP API (`/api/inspect`, `/api/convert`, `/api/download/:id`)
+- `src/cli.ts`, `src/server.ts` — CLI and local HTTP API (`/api/inspect`, `/api/convert`, `/api/draft/inspect`, `/api/draft/convert`, `/api/download/:id`)
 - `public/` — Zero-dependency offline drag-and-drop web GUI
 - `tests/` — Automated `node:test` suite

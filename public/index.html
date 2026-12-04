@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>M27 → M26 Roster Converter</title>
+<title>M27 → M26 Madden Converter</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2310151d'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='%2334d399' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -18,10 +18,18 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg>
       </span>
       <div>
-        <h1>Roster Converter</h1>
+        <h1>Madden Converter</h1>
         <p>Madden 27 <span class="arrow">→</span> Madden 26 · PC</p>
       </div>
     </div>
+    <nav class="modes" id="modes" role="tablist" aria-label="Converter mode">
+      <button type="button" role="tab" class="mode" id="mode-roster" data-mode="roster" aria-controls="view-roster" aria-selected="true">
+        <span class="mode-title">Roster Converter</span><span class="mode-sub">ROSTER-*</span>
+      </button>
+      <button type="button" role="tab" class="mode" id="mode-draft" data-mode="draft" aria-controls="view-draft" aria-selected="false" tabindex="-1">
+        <span class="mode-title">Draft Class Converter</span><span class="mode-sub">CAREERDRAFT-*</span>
+      </button>
+    </nav>
     <div class="health" id="health" role="status" aria-live="polite">
       <span class="dot" aria-hidden="true"></span><span id="healthText">Checking engine…</span>
     </div>
@@ -29,6 +37,8 @@
 </header>
 
 <main class="wrap">
+
+<div id="view-roster" role="tabpanel" aria-labelledby="mode-roster">
 
   <section class="steps" aria-labelledby="s1">
     <div class="section-head">
@@ -215,6 +225,169 @@
       <div class="tabpane" id="pane-players" role="tabpanel" aria-labelledby="tab-players" hidden></div>
     </div>
   </section>
+
+</div><!-- /view-roster -->
+
+<div id="view-draft" role="tabpanel" aria-labelledby="mode-draft" hidden>
+
+  <section class="steps" aria-labelledby="d-s1">
+    <div class="section-head">
+      <span class="step-num">1</span>
+      <div>
+        <h2 id="d-s1">Load your Madden 27 draft class</h2>
+        <p>Drop a <code>CAREERDRAFT-*</code> file or click to browse. Everything runs locally on this computer.</p>
+      </div>
+    </div>
+
+    <article class="drop-card drop-single" id="card-draft">
+      <label class="dropzone" for="file-draft" id="zone-draft" tabindex="-1">
+        <input type="file" id="file-draft" class="file-input" aria-describedby="hint-draft">
+        <div class="dz-body" id="body-draft"></div>
+      </label>
+    </article>
+    <p class="reassure">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.500-3.200 8-8 9-4.800-1-8-4.500-8-9V6z"/><path d="M8.500 12l2.500 2.500L16 9.500"/></svg>
+      <span>No Madden 26 base file needed — the M26 draft class template and valid gear/head catalog are built in.</span>
+    </p>
+  </section>
+
+  <section class="steps" aria-labelledby="d-s2">
+    <div class="section-head">
+      <span class="step-num">2</span>
+      <div>
+        <h2 id="d-s2">Conversion options</h2>
+        <p>Defaults convert the class as-is. Adjust ratings only if the M27 class feels too strong.</p>
+      </div>
+    </div>
+
+    <div class="panel options">
+      <div class="field">
+        <label for="d-name">Output draft class name <span class="muted">(optional)</span></label>
+        <input type="text" id="d-name" maxlength="27" autocomplete="off" spellcheck="false" placeholder="e.g. M27Vanilla (leave blank to use source name)">
+        <div class="field-foot"><span class="muted" id="d-namePreview">Saves as CAREERDRAFT-&lt;name&gt; — shown in Madden 26 as "&lt;name&gt;".</span><span class="muted" id="d-nameCount">0 / 27</span></div>
+      </div>
+
+      <div class="field">
+        <div class="slider-head">
+          <label for="d-adj" class="field-label">Ratings / OVR adjustment</label>
+          <output class="adj-readout" id="d-adjOut" for="d-adj">0 (Keep as-is)</output>
+        </div>
+        <input type="range" id="d-adj" class="slider" min="-15" max="10" step="1" value="0" aria-describedby="d-adjHelp">
+        <div class="slider-scale" aria-hidden="true"><span>−15</span><span>0</span><span>+10</span></div>
+        <div class="quick-picks" role="group" aria-label="Quick-pick adjustment">
+          <span class="muted">Quick pick:</span>
+          <button type="button" class="pickpill" data-adj="0">0</button>
+          <button type="button" class="pickpill" data-adj="-3">−3</button>
+          <button type="button" class="pickpill" data-adj="-5">−5</button>
+        </div>
+        <p class="help" id="d-adjHelp">Useful if an M27 draft class uses inflated ratings — shifts skill ratings &amp; OVR cleanly without touching traits/morale.</p>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Physicals</span>
+        <label class="check-card" id="d-physCard">
+          <input type="checkbox" id="d-phys" disabled>
+          <span class="check-box" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg></span>
+          <span class="cc-body">
+            <span class="cc-title">Also adjust physicals</span>
+            <span class="cc-desc" id="d-physDesc">Off by default. Leaving this off keeps Speed, Acceleration, Agility, Strength, Jumping, Injury, Stamina, and Toughness untouched. (Available once an adjustment is set.)</span>
+          </span>
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section class="steps" aria-labelledby="d-s3">
+    <div class="section-head">
+      <span class="step-num">3</span>
+      <div>
+        <h2 id="d-s3">Convert</h2>
+        <p id="d-convertHint">Load a valid Madden 27 draft class to continue.</p>
+      </div>
+    </div>
+
+    <div class="convert-row">
+      <button type="button" class="btn btn-primary btn-lg" id="d-convertBtn" disabled>
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="d-convertLabel">Convert Draft Class to Madden 26</span>
+      </button>
+      <span class="status-text" id="d-convertStatus" role="status" aria-live="polite"></span>
+    </div>
+
+    <div class="banner banner-error" id="d-errorBanner" role="alert" hidden>
+      <svg class="b-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>
+      <div class="b-body"><strong>Conversion failed</strong><div id="d-errorText"></div></div>
+      <button type="button" class="b-close" id="d-errorClose" aria-label="Dismiss error">×</button>
+    </div>
+  </section>
+
+  <section id="d-results" class="results" aria-labelledby="d-resultsTitle" hidden>
+    <div class="section-head">
+      <span class="step-num step-done" aria-hidden="true">✓</span>
+      <div>
+        <h2 id="d-resultsTitle">Draft class converted</h2>
+        <p id="d-resultsSub"></p>
+      </div>
+    </div>
+
+    <div class="panel result-hero">
+      <div class="file-chip">
+        <span class="file-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
+        </span>
+        <div class="file-meta">
+          <div class="file-name" id="d-outName"></div>
+          <div class="file-sub">
+            <span id="d-outSize"></span>
+            <span class="badge badge-ok" id="d-outVer"></span>
+          </div>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" id="d-downloadBtn" href="#" download>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.500-4.500M12 15l4.500-4.500M4 20h16"/></svg>
+          Download Converted Draft Class
+        </a>
+        <button type="button" class="btn btn-ghost btn-lg" id="d-jsonBtn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4C6 4 6 5 6 7v2c0 1.500-1 3-2.500 3C5 12 6 13.500 6 15v2c0 2 0 3 2 3M16 4c2 0 2 1 2 3v2c0 1.500 1 3 2.500 3-1.500 0-2.500 1.500-2.500 3v2c0 2 0 3-2 3"/></svg>
+          Download JSON Report
+        </button>
+      </div>
+    </div>
+
+    <div class="callout">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <div>
+        <strong>How to install in Madden 26</strong>
+        <ol>
+          <li>Back up your existing saves first — copy the <code>saves</code> folder somewhere safe.</li>
+          <li>Copy the downloaded file into <code class="path">Documents\Madden NFL 26\saves\</code></li>
+          <li>In Madden 26 Franchise, go to <em>Edit Draft Class → Import Local File</em> and pick it.</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="banner banner-warn" id="d-warnBanner" role="status" hidden>
+      <svg class="b-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.500L2.500 20h19z"/><path d="M12 10v4.500M12 17.500v.01"/></svg>
+      <div class="b-body">
+        <strong id="d-warnTitle">Notes</strong>
+        <ul id="d-warnList"></ul>
+      </div>
+    </div>
+
+    <div class="kpi-grid" id="d-kpiGrid"></div>
+
+    <div class="panel tabs-panel">
+      <div class="tabs" role="tablist" aria-label="Draft class conversion details">
+        <button type="button" role="tab" class="tab" id="d-tab-equip" aria-controls="d-pane-equip" aria-selected="true">Equipment &amp; Heads</button>
+        <button type="button" role="tab" class="tab" id="d-tab-prospects" aria-controls="d-pane-prospects" aria-selected="false" tabindex="-1">Prospects &amp; Cyber Faces</button>
+      </div>
+      <div class="tabpane" id="d-pane-equip" role="tabpanel" aria-labelledby="d-tab-equip"></div>
+      <div class="tabpane" id="d-pane-prospects" role="tabpanel" aria-labelledby="d-tab-prospects" hidden></div>
+    </div>
+  </section>
+
+</div><!-- /view-draft -->
 
 </main>
 

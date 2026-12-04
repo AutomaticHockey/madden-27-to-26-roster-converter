@@ -521,6 +521,410 @@
     $('namePreview').textContent = `Saves as ${preview} (shown in Madden 26 as "${preview.replace(/^ROSTER-/, '')}")`;
   };
   $('rosterName').addEventListener('input', updateNamePreview);
+
+  // ═════════════════════════ Draft Class Converter ═════════════════════════
+  const dstate = { file: null, info: null, verdict: null, loading: false, token: 0, converting: false, result: null };
+  const M26_JSON_LIMIT = 4095;
+
+  const fmtAdj = (n) => (n === 0 ? '0 (Keep as-is)' : `${n > 0 ? '+' : ''}${n} pts`);
+
+  function judgeDraft(data) {
+    if (!data) return { level: 'error', message: 'No inspection result was returned.' };
+    if (data.game === 'Madden 26') {
+      return { level: 'error', message: `This is already a Madden 26 draft class (dcVer ${data.dcVer}) — there is nothing to convert. Drop a Madden 27 draft class instead.` };
+    }
+    if (data.game !== 'Madden 27') return { level: 'error', message: `This looks like ${data.game || 'an unknown game'}. This tool needs a Madden 27 draft class.` };
+    if (data.sizeValid === false) return { level: 'warn', message: `The file size (${fmtBytes(data.fileSize)}) is not the expected ${fmtBytes(data.expectedFileSize)}. It may be damaged or edited — conversion can still be attempted.` };
+    return { level: 'ok' };
+  }
+
+  function renderDraftSlot() {
+    const s = dstate;
+    const body = $('body-draft');
+    const zone = $('zone-draft');
+    zone.classList.toggle('loaded', !!s.file);
+    zone.classList.toggle('is-ok', s.verdict?.level === 'ok');
+    zone.classList.toggle('is-warn', s.verdict?.level === 'warn');
+    zone.classList.toggle('is-error', s.verdict?.level === 'error');
+
+    const kids = [h('div', null,
+      h('div', { class: 'dz-head' }, h('span', { class: 'dz-tag draft' }, 'Madden 27'), h('h3', { class: 'dz-title' }, 'Draft Class')),
+      h('p', { class: 'dz-sub', id: 'hint-draft' }, 'The CAREERDRAFT-* file exported from Madden 27 (dcVer 7).'))];
+
+    if (!s.file) {
+      kids.push(h('div', { class: 'dz-empty' }, h('div', { class: 'dz-icon' }, icon('upload', 26)),
+        h('div', { class: 'dz-cta' }, 'Drop draft class file here or ', h('u', null, 'browse')),
+        h('div', { class: 'muted' }, 'Any file name — the contents are what count.')));
+    } else if (s.loading) {
+      kids.push(fileRow(s.file), h('div', { class: 'dz-loading' }, h('span', { class: 'spinner dark' }), 'Inspecting draft class…'));
+    } else {
+      kids.push(fileRow(s.file));
+      const d = s.info;
+      const v = s.verdict;
+      if (v.level === 'error') {
+        kids.push(h('div', { class: 'alert alert-error', role: 'alert' }, icon('x', 18), h('div', null, h('strong', null, 'Cannot use this file. '), v.message)));
+      } else {
+        if (v.level === 'warn') kids.push(h('div', { class: 'alert alert-warn', role: 'alert' }, icon('warn', 18), h('div', null, h('strong', null, 'Warning. '), v.message)));
+        kids.push(h('div', { class: 'badges' },
+          h('span', { class: 'badge badge-info' }, d.game),
+          h('span', { class: 'badge badge-info' }, `dcVer ${d.dcVer}`),
+          h('span', { class: 'badge badge-ok' }, icon('check', 13), 'Valid draft class')));
+        kids.push(h('p', { class: 'rname' }, 'Internal name: ', h('b', null, d.rosterName || '(unnamed)')));
+        kids.push(h('div', { class: 'stat-row cols-5' },
+          stat(fmtInt(d.prospects), 'prospects'),
+          stat(fmtInt(d.cyberfaces), 'cyber faces'),
+          stat(Number.isFinite(d.avgOverall) ? d.avgOverall.toFixed(1) : '—', 'avg OVR'),
+          stat(fmtInt(d.maxJsonBytes), 'max visuals bytes'),
+          stat(fmtBytes(d.fileSize), 'file size')));
+      }
+    }
+    if (s.file && !s.loading) kids.push(h('div', { class: 'dz-change' }, 'Click or drop another file to ', h('u', null, 'replace'), ' it.'));
+    body.replaceChildren(...kids);
+  }
+
+  const dCanConvert = () => !!dstate.file && !dstate.loading && !!dstate.verdict && dstate.verdict.level !== 'error';
+
+  function refreshDraft() {
+    $('d-convertBtn').disabled = !dCanConvert() || dstate.converting;
+    const hint = $('d-convertHint');
+    if (dstate.converting) hint.textContent = 'Converting — this usually takes a second or two…';
+    else if (dCanConvert()) hint.textContent = 'Ready. Your original file is never modified.';
+    else if (dstate.loading) hint.textContent = 'Inspecting file…';
+    else if (dstate.verdict?.level === 'error') hint.textContent = 'Fix the red error above to continue.';
+    else hint.textContent = 'Load a valid Madden 27 draft class to continue.';
+    const ph = dstate.info && dstate.verdict?.level !== 'error' && dstate.info.rosterName;
+    $('d-name').placeholder = ph ? `e.g. ${ph.replace(/[^A-Za-z0-9_]+/g, '_')} (leave blank to use source name)` : 'e.g. M27Vanilla (leave blank to use source name)';
+    updateDraftNamePreview();
+  }
+
+  async function loadDraftFile(file) {
+    if (!file) return;
+    const token = ++dstate.token;
+    Object.assign(dstate, { file, info: null, verdict: null, loading: true });
+    clearDraftResult();
+    hideDraftError();
+    renderDraftSlot();
+    refreshDraft();
+    try {
+      const fd = new FormData();
+      fd.append('draft', file, file.name);
+      const r = await fetch('/api/draft/inspect', { method: 'POST', body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (token !== dstate.token) return;
+      if (!r.ok) {
+        const msg = j.error || `Server returned ${r.status}`;
+        dstate.verdict = { level: 'error', message: r.status === 422 ? `This is not a valid Madden draft class (CAREERDRAFT) file. ${msg}` : `Could not inspect file: ${msg}` };
+      } else {
+        dstate.info = j;
+        dstate.verdict = judgeDraft(j);
+      }
+    } catch (e) {
+      if (token !== dstate.token) return;
+      dstate.info = null;
+      dstate.verdict = { level: 'error', message: `Could not inspect file: ${e.message}` };
+    }
+    dstate.loading = false;
+    renderDraftSlot();
+    refreshDraft();
+  }
+
+  function wireDraftSlot() {
+    const zone = $('zone-draft');
+    const input = $('file-draft');
+    input.addEventListener('change', () => {
+      const f = input.files && input.files[0];
+      input.value = '';
+      loadDraftFile(f);
+    });
+    let depth = 0;
+    zone.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; zone.classList.add('dragover'); });
+    zone.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    zone.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; zone.classList.remove('dragover'); } });
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      depth = 0;
+      zone.classList.remove('dragover');
+      loadDraftFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+    });
+    renderDraftSlot();
+  }
+
+  // options
+  const draftClean = (s) => s.split(/[\\/]/).pop().replace(/^CAREERDRAFT-/i, '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  function updateDraftNamePreview() {
+    const raw = $('d-name').value.trim();
+    $('d-nameCount').textContent = `${$('d-name').value.length} / 27`;
+    const src = dstate.file?.name || '';
+    let shown;
+    if (raw && draftClean(raw)) shown = draftClean(raw);
+    else if (src) shown = `${draftClean(src) || 'Converted'}_M26`;
+    else shown = null;
+    $('d-namePreview').textContent = shown
+      ? `Saves as CAREERDRAFT-${shown} — shown in Madden 26 as "${shown}"`
+      : 'Saves as CAREERDRAFT-<name> — shown in Madden 26 as "<name>"';
+  }
+
+  const getAdj = () => Number($('d-adj').value) || 0;
+  function syncAdjUi() {
+    const n = getAdj();
+    const out = $('d-adjOut');
+    out.textContent = fmtAdj(n);
+    out.classList.toggle('neutral', n === 0);
+    $('d-adj').setAttribute('aria-valuetext', fmtAdj(n));
+    for (const b of document.querySelectorAll('.pickpill')) b.setAttribute('aria-pressed', Number(b.dataset.adj) === n ? 'true' : 'false');
+    const phys = $('d-phys');
+    phys.disabled = n === 0;
+    if (n === 0) phys.checked = false;
+    $('d-physCard').classList.toggle('is-disabled', n === 0);
+    $('d-physDesc').textContent = n === 0
+      ? 'Off by default. Leaving this off keeps Speed, Acceleration, Agility, Strength, Jumping, Injury, Stamina, and Toughness untouched. (Available once an adjustment is set.)'
+      : 'Off by default. Leaving this off keeps Speed, Acceleration, Agility, Strength, Jumping, Injury, Stamina, and Toughness untouched. Tick it to shift those too.';
+  }
+
+  function showDraftError(msg) {
+    $('d-errorText').textContent = msg;
+    $('d-errorBanner').hidden = false;
+    $('d-errorBanner').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  const hideDraftError = () => { $('d-errorBanner').hidden = true; };
+
+  async function convertDraft() {
+    if (!dCanConvert() || dstate.converting) return;
+    dstate.converting = true;
+    hideDraftError();
+    clearDraftResult();
+    const btn = $('d-convertBtn');
+    btn.classList.add('is-busy');
+    $('d-convertLabel').textContent = 'Converting…';
+    $('d-convertStatus').textContent = 'Rebuilding prospects, heads, equipment and ratings for Madden 26…';
+    refreshDraft();
+    try {
+      const fd = new FormData();
+      fd.append('draft', dstate.file, dstate.file.name);
+      const adj = getAdj();
+      fd.append('ratingAdjustment', String(adj));
+      fd.append('adjustPhysicals', adj !== 0 && $('d-phys').checked ? 'true' : 'false');
+      const name = $('d-name').value.trim();
+      if (name) fd.append('draftName', name);
+      const r = await fetch('/api/draft/convert', { method: 'POST', body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Server returned ${r.status}`);
+      dstate.result = j;
+      renderDraftResult(j);
+    } catch (e) {
+      showDraftError(e.message || String(e));
+    } finally {
+      dstate.converting = false;
+      btn.classList.remove('is-busy');
+      $('d-convertLabel').textContent = 'Convert Draft Class to Madden 26';
+      $('d-convertStatus').textContent = '';
+      refreshDraft();
+    }
+  }
+
+  function clearDraftResult() {
+    dstate.result = null;
+    $('d-results').hidden = true;
+  }
+
+  const TRUNC_RE = /^Prospect (\d+) \((.*)\): truncated (.*) to fit Madden 26$/;
+  const plural = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
+
+  function draftNotes(rep) {
+    const pr = rep.prospects;
+    const v = rep.visuals;
+    const notes = [];
+    if (pr.cyberfacesStripped) notes.push(`${plural(pr.cyberfacesStripped, 'prospect had', 'prospects had')} a Madden 27 cyber face (face scan). Madden 26 can't load those, so each one was given a valid generic 3D head${pr.portraitsAssigned ? ` and a matching portrait (${fmtInt(pr.portraitsAssigned)} portraits assigned)` : ''}.`);
+    if (pr.headsRemapped) notes.push(`${plural(pr.headsRemapped, 'generic head was', 'generic heads were')} swapped for the closest head that exists in Madden 26.`);
+    if (v.assetsRemapped || v.assetsDropped) notes.push(`${fmtInt(v.assetsRemapped)} Madden 27-only equipment item(s) were replaced with the closest Madden 26 equivalent and ${fmtInt(v.assetsDropped)} had no equivalent and were removed.`);
+    const slots = sum(v.slotsStripped);
+    if (slots) notes.push(`${fmtInt(slots)} gear slot(s) that don't exist in Madden 26 were removed.`);
+    if (v.elementsTrimmedForSize) notes.push(`${fmtInt(v.elementsTrimmedForSize)} cosmetic element(s) were trimmed so prospect visuals fit Madden 26's size limit.`);
+    if (pr.namesTruncated) notes.push(`${plural(pr.namesTruncated, 'prospect name or hometown was', 'prospect names or hometowns were')} shortened to fit Madden 26's text limits.`);
+    if (pr.bodyTypesRemapped) notes.push(`${plural(pr.bodyTypesRemapped, 'prospect body type was', 'prospect body types were')} changed to a type Madden 26 supports.`);
+    if (pr.m27ExtraBytesDropped) notes.push(`Madden 27-only persona/face-DNA data was dropped for ${plural(pr.m27ExtraBytesDropped, 'prospect', 'prospects')} (Madden 26 has no place to store it).`);
+    const rt = rep.ratings;
+    if (rt.clampedLow || rt.clampedHigh) notes.push(`The rating adjustment was stopped at Madden's limits (12–99) for ${fmtInt(rt.clampedLow + rt.clampedHigh)} value(s) so nothing goes out of range.`);
+    return notes;
+  }
+
+  function renderDraftResult(res) {
+    const rep = res.report;
+    const out = rep.output;
+    const pr = rep.prospects;
+    const v = rep.visuals;
+    const rt = rep.ratings;
+    const shown = res.filename.replace(/^CAREERDRAFT-/i, '');
+
+    $('d-resultsSub').textContent = `${fmtInt(pr.converted)} prospects written to "${shown}" in ${fmtDuration(rep.durationMs)}.`;
+    $('d-outName').textContent = res.filename;
+    $('d-outSize').textContent = fmtBytes(res.size);
+    const ver = $('d-outVer');
+    ver.className = 'badge badge-ok';
+    ver.replaceChildren(icon('shield', 13), `dcVer ${out.dcVer} · ${out.game}`);
+    const dl = $('d-downloadBtn');
+    dl.href = res.downloadUrl;
+    dl.setAttribute('download', res.filename);
+
+    // notes + warnings (truncation warnings are itemised in the Prospects tab instead)
+    const notes = draftNotes(rep);
+    const otherWarnings = (rep.warnings || []).filter((w) => !TRUNC_RE.test(w));
+    const total = notes.length + otherWarnings.length;
+    $('d-warnBanner').hidden = total === 0;
+    $('d-warnTitle').textContent = `${total} automatic adjustment${total === 1 ? '' : 's'} made (safe to load in Madden 26)`;
+    const shownWarn = otherWarnings.slice(0, 12);
+    $('d-warnList').replaceChildren(...notes.map((n) => h('li', null, n)), ...shownWarn.map((w) => h('li', null, w)),
+      ...(otherWarnings.length > shownWarn.length ? [h('li', null, `…and ${fmtInt(otherWarnings.length - shownWarn.length)} more.`)] : []));
+
+    // KPIs
+    const adjusted = rt.adjustment !== 0;
+    $('d-kpiGrid').replaceChildren(
+      kpi('Prospects converted', fmtInt(pr.converted), `from ${fmtInt(rep.source.prospects)} in the M27 file`),
+      kpi('Cyber faces replaced', fmtInt(pr.cyberfacesStripped), `${fmtInt(pr.portraitsAssigned)} matching 3D generic portraits`),
+      kpi('Generic heads remapped', fmtInt(pr.headsRemapped), `${fmtInt(pr.headsKept)} kept as-is`),
+      kpi('Equipment remapped / dropped', h('span', null, fmtInt(v.assetsRemapped), h('small', null, ' / '), fmtInt(v.assetsDropped)), `${fmtInt(sum(v.slotsStripped))} gear slots stripped`),
+      adjusted
+        ? kpi('Ratings adjusted', h('span', null, rt.avgOverallBefore.toFixed(1), h('span', { class: 'arrowc' }, '→'), rt.avgOverallAfter.toFixed(1)),
+          `avg OVR · ${fmtAdj(rt.adjustment)} · ${fmtInt(rt.valuesChanged)} values${rt.adjustPhysicals ? ' · incl. physicals' : ''}`)
+        : kpi('Ratings adjusted', 'None', `kept as-is · avg OVR ${rt.avgOverallAfter.toFixed(1)}`),
+      kpi('Duration', fmtDuration(rep.durationMs), `${fmtBytes(res.size)} · avg visuals ${fmtInt(Math.round(v.avgJsonBytes))} bytes`));
+
+    $('d-pane-equip').replaceChildren(...draftEquipPane(rep));
+    $('d-pane-prospects').replaceChildren(...draftProspectsPane(rep));
+    selectDraftTab('equip', false);
+
+    $('d-results').hidden = false;
+    $('d-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  const byCount = (o) => Object.entries(o || {}).sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]));
+  const chipList = (entries, cls) => h('div', { class: 'chips' }, entries.map(([n, c]) => h('span', { class: 'chip ' + cls }, h('b', null, n), h('span', null, fmtInt(c) + '×'))));
+
+  function draftEquipPane(rep) {
+    const v = rep.visuals;
+    const slots = sortedEntries(v.slotsStripped);
+    const loadouts = sortedEntries(v.loadoutsDropped);
+    const keys = sortedEntries(v.keysStripped);
+    const remaps = byCount(v.assetRemaps);
+    const heads = byCount(rep.prospects.headRemaps);
+    return [
+      block('Gear slots stripped', slots.length, slots.length ? chipList(slots, 'drop') : empty('No gear slots needed stripping.')),
+      loadouts.length ? block('Loadouts dropped', loadouts.length, chipList(loadouts, 'drop')) : null,
+      keys.length ? block('Visual keys stripped', keys.length, chipList(keys, 'drop')) : null,
+      block('M27 → M26 asset remaps', remaps.length, remaps.length
+        ? table(['M27 asset', '', 'M26 replacement', 'Count', 'Reason'],
+          remaps.map(([from, r]) => [from, h('span', { class: 'arrow-cell' }, '→'), r.to ?? h('span', { class: 'muted' }, '(removed)'), fmtInt(r.count), r.reason]),
+          { num: [3], mono: [0, 2], compact: true })
+        : empty('No M27-only equipment needed remapping.')),
+      block('Generic head remaps', heads.length, heads.length
+        ? table(['M27 head', '', 'M26 head', 'Count'], heads.map(([from, r]) => [from, h('span', { class: 'arrow-cell' }, '→'), r.to, fmtInt(r.count)]), { num: [3], mono: [0, 2], compact: true })
+        : empty('No generic heads needed remapping — every head already exists in Madden 26.')),
+      block('Visuals size check', null, h('div', { class: 'kv' },
+        kvRow('Largest prospect visuals', `${fmtInt(v.maxJsonBytes)} / ${fmtInt(M26_JSON_LIMIT)} bytes`),
+        kvRow('Average prospect visuals', `${fmtInt(Math.round(v.avgJsonBytes))} bytes`),
+        kvRow('Elements trimmed to fit', v.elementsTrimmedForSize),
+        kvRow('Assets remapped / dropped', `${fmtInt(v.assetsRemapped)} / ${fmtInt(v.assetsDropped)}`))),
+    ];
+  }
+
+  function draftProspectsPane(rep) {
+    const pr = rep.prospects;
+    const rt = rep.ratings;
+    const info = dstate.info;
+    const truncated = (rep.warnings || []).map((w) => TRUNC_RE.exec(w)).filter(Boolean).map((m) => [m[1], m[2], m[3]]);
+    const maxRows = 50;
+    const positions = sortedEntries(info && info.positions);
+    const sample = (info && info.sample) || [];
+    return [
+      block('Cyber faces & heads', null, h('div', { class: 'two-col' },
+        h('div', { class: 'kv' }, kvRow('Prospects converted', pr.converted), kvRow('Cyber faces replaced', pr.cyberfacesStripped), kvRow('Generic heads kept', pr.headsKept), kvRow('Generic heads remapped', pr.headsRemapped)),
+        h('div', { class: 'kv' }, kvRow('3D portraits assigned', pr.portraitsAssigned), kvRow('Portraits changed', pr.portraitsChanged), kvRow('Body types remapped', pr.bodyTypesRemapped), kvRow('M27-only data dropped (prospects)', pr.m27ExtraBytesDropped)))),
+      block('Ratings summary', null, h('div', { class: 'two-col' },
+        h('div', { class: 'kv' }, kvRow('Adjustment', fmtAdj(rt.adjustment)), kvRow('Physicals adjusted', rt.adjustment === 0 ? 'n/a' : rt.adjustPhysicals ? 'Yes' : 'No (untouched)'), kvRow('Values changed', rt.valuesChanged)),
+        h('div', { class: 'kv' }, kvRow('Avg OVR before', rt.avgOverallBefore.toFixed(1)), kvRow('Avg OVR after', rt.avgOverallAfter.toFixed(1)), kvRow('Stopped at limits (low / high)', `${fmtInt(rt.clampedLow)} / ${fmtInt(rt.clampedHigh)}`)))),
+      block('Shortened to fit Madden 26', pr.namesTruncated, truncated.length
+        ? [table(['#', 'Prospect', 'Shortened'], truncated.slice(0, maxRows).map(([i, n, f]) => [i, n, f]), { mono: [0], compact: true }),
+          truncated.length > maxRows ? h('p', { class: 'note', style: 'margin-top:10px' }, `Showing ${maxRows} of ${fmtInt(truncated.length)}.`) : null]
+        : empty('No names or hometowns needed shortening.')),
+      info && sample.length ? block('Top prospects in the source class', sample.length,
+        table(['Prospect', 'Pos', 'OVR', 'Round'], sample.map((s) => [s.name, s.position, fmtInt(s.overall), s.round >= 1 && s.round <= 7 ? String(s.round) : 'UDFA']), { num: [2, 3], compact: true })) : null,
+      info && positions.length ? block('Positions in the class', positions.length, h('div', { class: 'chips pos-chips' }, positions.map(([n, c]) => h('span', { class: 'chip' }, h('b', null, n), h('span', null, fmtInt(c)))))) : null,
+      h('p', { class: 'note' }, 'Cyber-face replacements are summarised by count — a prospect-by-prospect face list is not part of the conversion report.'),
+    ];
+  }
+
+  // detail tabs
+  const DTABS = ['equip', 'prospects'];
+  function selectDraftTab(name, focus) {
+    for (const t of DTABS) {
+      const on = t === name;
+      const tab = $('d-tab-' + t);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.tabIndex = on ? 0 : -1;
+      $('d-pane-' + t).hidden = !on;
+      if (on && focus) tab.focus();
+    }
+  }
+  function wireDraftTabs() {
+    for (const t of DTABS) {
+      $('d-tab-' + t).addEventListener('click', () => selectDraftTab(t, false));
+      $('d-tab-' + t).addEventListener('keydown', (e) => {
+        const i = DTABS.indexOf(t);
+        if (e.key === 'ArrowRight') { e.preventDefault(); selectDraftTab(DTABS[(i + 1) % 2], true); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); selectDraftTab(DTABS[(i + 1) % 2], true); }
+        else if (e.key === 'Home') { e.preventDefault(); selectDraftTab(DTABS[0], true); }
+        else if (e.key === 'End') { e.preventDefault(); selectDraftTab(DTABS[1], true); }
+      });
+    }
+  }
+
+  function downloadDraftReport() {
+    if (!dstate.result) return;
+    const blob = new Blob([JSON.stringify(dstate.result.report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = h('a', { href: url, download: dstate.result.filename + '-report.json' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  // ───────────────────────── mode switcher ─────────────────────────
+  const MODES = ['roster', 'draft'];
+  function setMode(mode, focus) {
+    if (!MODES.includes(mode)) mode = 'roster';
+    for (const m of MODES) {
+      const on = m === mode;
+      const btn = $('mode-' + m);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+      $('view-' + m).hidden = !on;
+      if (on && focus) btn.focus();
+    }
+    try { history.replaceState(null, '', mode === 'draft' ? '#draft' : location.pathname + location.search); } catch { /* ignore */ }
+  }
+  function wireModes() {
+    for (const m of MODES) {
+      $('mode-' + m).addEventListener('click', () => setMode(m, false));
+      $('mode-' + m).addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); setMode(MODES[(MODES.indexOf(m) + 1) % 2], true); }
+      });
+    }
+    setMode(location.hash === '#draft' ? 'draft' : 'roster', false);
+  }
+
+  wireDraftSlot();
+  wireDraftTabs();
+  wireModes();
+  $('d-convertBtn').addEventListener('click', convertDraft);
+  $('d-jsonBtn').addEventListener('click', downloadDraftReport);
+  $('d-errorClose').addEventListener('click', hideDraftError);
+  $('d-name').addEventListener('input', updateDraftNamePreview);
+  $('d-adj').addEventListener('input', syncAdjUi);
+  for (const b of document.querySelectorAll('.pickpill')) b.addEventListener('click', () => { $('d-adj').value = b.dataset.adj; syncAdjUi(); });
+  syncAdjUi();
+  refreshDraft();
+
   refresh();
   checkHealth();
 })();

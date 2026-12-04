@@ -7,3 +7,6 @@ export { matchPlayers, nameKey, normalizeNamePart } from './converter/matcher.ts
 export { AssetMatcher, tokenize } from './converter/assetMatcher.ts';
 export { extractVisualCatalog, extractRosterSchema } from './converter/schema.ts';
 export { decodeBlobEntry, encodeBlobEntry, getBlobTable, getChvi } from './converter/blob.ts';
+export { convertDraftClass, inspectDraftClass, draftOutputFilename, adjustRatings, DraftClassError } from './draft/convert.ts';
+export { readDraftClass, writeDraftClass, decodeProspectStruct, encodeProspectStruct, M26_STRUCT, M27_STRUCT } from './draft/parser.ts';
+export * from './draft/types.ts';

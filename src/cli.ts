@@ -5,12 +5,19 @@ import { parseArgs } from 'node:util';
 import { convertRoster } from './converter/convert.ts';
 import { inspectRoster } from './converter/inspect.ts';
 import type { MatchedVisualMode } from './converter/types.ts';
+import { convertDraftClass, draftOutputFilename, inspectDraftClass } from './draft/convert.ts';
+
+/** Draft classes (CAREERDRAFT-*) use a 52-byte header-size field at 0x0A; rosters use 56. */
+function isDraftClass(buf: Buffer): boolean {
+  return buf.length >= 0x46 && buf.toString('latin1', 0, 8) === 'FBCHUNKS' && buf.readUInt32LE(0x0a) === 0x34;
+}
 
 const USAGE = `Madden 27 -> Madden 26 roster converter
 
 Usage:
   m27-to-m26 --m27 <ROSTER-M27> --m26 <ROSTER-M26-BASE> --out <OUTPUT> [options]
-  m27-to-m26 --inspect <ROSTER>
+  m27-to-m26 --draft <CAREERDRAFT-M27> [--out <OUTPUT>] [--rating-adjust <n>] [--adjust-physicals] [--name <name>]
+  m27-to-m26 --inspect <ROSTER | CAREERDRAFT>
 
 Options:
   --m27 <path>             Madden 27 source roster (FBCHUNKS)
@@ -21,9 +28,25 @@ Options:
   --name <roster name>     Override the roster name stored in the file header
   --report <path>          Write the full JSON conversion report to this path
   --json                   Print the full report as JSON instead of a summary
-  --inspect <path>         Print information about a roster file and exit
+  --inspect <path>         Print information about a roster or draft class file and exit
+
+Draft class options (no Madden 26 base file needed):
+  --draft <path>           Madden 27 CAREERDRAFT-* draft class to convert to Madden 26
+  --rating-adjust <n>      Shift prospect ratings by n (-15..+10, default 0)
+  --adjust-physicals       Also shift speed/accel/agility/COD/strength/jumping/injury/stamina/toughness
+  --name <name>            Output name: writes CAREERDRAFT-<name> (default CAREERDRAFT-<source>_M26)
   -h, --help               Show this help
 `;
+
+/** Allow "--rating-adjust -5" (node:util parseArgs would treat "-5" as an option). */
+function joinNegativeValues(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--rating-adjust' && i + 1 < argv.length && /^-\d+$/.test(argv[i + 1])) out.push(`--rating-adjust=${argv[++i]}`);
+    else out.push(argv[i]);
+  }
+  return out;
+}
 
 function fail(msg: string): never {
   process.stderr.write(`Error: ${msg}\n\n${USAGE}`);
@@ -34,6 +57,7 @@ function main(): void {
   let args;
   try {
     args = parseArgs({
+      args: joinNegativeValues(process.argv.slice(2)),
       options: {
         m27: { type: 'string' },
         m26: { type: 'string' },
@@ -44,6 +68,9 @@ function main(): void {
         report: { type: 'string' },
         json: { type: 'boolean' },
         inspect: { type: 'string' },
+        draft: { type: 'string' },
+        'rating-adjust': { type: 'string' },
+        'adjust-physicals': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
       allowPositionals: false,
@@ -58,8 +85,14 @@ function main(): void {
   }
 
   if (args.inspect) {
-    const info = inspectRoster(fs.readFileSync(args.inspect));
+    const buf = fs.readFileSync(args.inspect);
+    const info = isDraftClass(buf) ? inspectDraftClass(buf) : inspectRoster(buf);
     process.stdout.write(`${JSON.stringify(info, null, 2)}\n`);
+    return;
+  }
+
+  if (args.draft) {
+    runDraft(args.draft, args);
     return;
   }
 
@@ -92,6 +125,41 @@ function main(): void {
     `  Contracts:  ${report.contracts.fromPlct} from PLCT, ${report.contracts.noContract} without contract, ${report.contracts.yearsClamped} clamped`,
     `  Visuals:    ${report.visuals.blobsFromM26} from M26, ${report.visuals.blobsFromM27} sanitised from M27, ${report.visuals.itanRemapped} assets remapped, ${report.visuals.genrRemapped} heads remapped`,
     `  Portraits:  ${report.portraits.keptFromM26} kept (M26), ${report.portraits.keptFromM27} kept (M27), ${report.portraits.genericAssigned} generic 3D heads, ${report.portraits.reset} silhouette`,
+    ...report.warnings.map((w) => `  Warning:    ${w}`),
+  ];
+  process.stdout.write(`${lines.join('\n')}\n`);
+}
+
+function runDraft(
+  src: string,
+  args: { out?: string; name?: string; report?: string; json?: boolean; 'rating-adjust'?: string; 'adjust-physicals'?: boolean },
+): void {
+  let ratingAdjustment = 0;
+  if (args['rating-adjust'] !== undefined) {
+    ratingAdjustment = Number(args['rating-adjust']);
+    if (!Number.isInteger(ratingAdjustment)) fail(`invalid --rating-adjust "${args['rating-adjust']}"`);
+  }
+  const out = args.out ?? path.join(path.dirname(src), draftOutputFilename(path.basename(src), args.name));
+  const { outputBuffer, report } = convertDraftClass(fs.readFileSync(src), {
+    ratingAdjustment,
+    adjustPhysicals: args['adjust-physicals'] === true,
+    draftName: args.name,
+  });
+  fs.writeFileSync(out, outputBuffer);
+  if (args.report) fs.writeFileSync(args.report, JSON.stringify(report, null, 2));
+  if (args.json) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    return;
+  }
+  const p = report.prospects;
+  const v = report.visuals;
+  const r = report.ratings;
+  const lines = [
+    `Converted ${report.source.game} draft class (${report.source.prospects} prospects) -> ${report.output.game} (${report.durationMs} ms)`,
+    `  Output:     ${out} (${report.output.fileSize} bytes, dcVer ${report.output.dcVer})`,
+    `  Faces:      ${p.cyberfacesStripped} cyber faces stripped, ${p.headsRemapped} heads remapped, ${p.portraitsAssigned} generic 3D portraits`,
+    `  Visuals:    ${v.assetsRemapped} assets remapped, ${v.assetsDropped} dropped, max JSON ${v.maxJsonBytes}/4095 bytes`,
+    `  Ratings:    adjustment ${r.adjustment}${r.adjustPhysicals ? ' (incl. physicals)' : ''}, avg OVR ${r.avgOverallBefore} -> ${r.avgOverallAfter}`,
     ...report.warnings.map((w) => `  Warning:    ${w}`),
   ];
   process.stdout.write(`${lines.join('\n')}\n`);

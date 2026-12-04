@@ -8,6 +8,9 @@ import { inspectRoster } from './converter/inspect.ts';
 import { FbchunksError } from './fbchunks/index.ts';
 import { TdfParseError } from './tdb2/reader.ts';
 import type { ConvertOptions, MatchedVisualMode } from './converter/types.ts';
+import { convertDraftClass, draftOutputFilename, inspectDraftClass, RATING_ADJUSTMENT_MAX, RATING_ADJUSTMENT_MIN } from './draft/convert.ts';
+import { DraftClassError } from './draft/parser.ts';
+import type { DraftConvertOptions } from './draft/types.ts';
 
 export const DEFAULT_PORT = 3456;
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
@@ -122,6 +125,38 @@ export function outputFilename(sourceName: string, rosterName?: string): string 
   return `ROSTER-${base}_M26`;
 }
 
+const truthy = (v: unknown) => v === true || v === 'true' || v === '1' || v === 'on';
+
+export function parseDraftOptions(form: FormData): DraftConvertOptions {
+  let opts: Record<string, unknown> = {};
+  const raw = form.get('options');
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      opts = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      throw new HttpError(400, 'options must be valid JSON');
+    }
+  }
+  const field = (k: string) => {
+    const v = form.get(k);
+    return typeof v === 'string' ? v : undefined;
+  };
+  const adjRaw = field('ratingAdjustment') ?? opts.ratingAdjustment;
+  let ratingAdjustment = 0;
+  if (adjRaw !== undefined && adjRaw !== null && adjRaw !== '') {
+    ratingAdjustment = Number(adjRaw);
+    if (!Number.isInteger(ratingAdjustment) || ratingAdjustment < RATING_ADJUSTMENT_MIN || ratingAdjustment > RATING_ADJUSTMENT_MAX) {
+      throw new HttpError(400, `ratingAdjustment must be an integer from ${RATING_ADJUSTMENT_MIN} to ${RATING_ADJUSTMENT_MAX}`);
+    }
+  }
+  const draftName = field('draftName') ?? (typeof opts.draftName === 'string' ? opts.draftName : undefined);
+  return {
+    ratingAdjustment,
+    adjustPhysicals: truthy(field('adjustPhysicals') ?? opts.adjustPhysicals),
+    draftName: draftName && draftName.trim() ? draftName.trim() : undefined,
+  };
+}
+
 function isRosterError(e: unknown): boolean {
   return e instanceof FbchunksError || e instanceof TdfParseError || e instanceof ConversionError;
 }
@@ -203,6 +238,39 @@ export function createServer(opts: ServerOptions = {}): http.Server {
       prune();
       const id = crypto.randomUUID();
       const filename = outputFilename(m27.filename, options.rosterName);
+      results.set(id, { buffer: result.outputBuffer, filename, createdAt: Date.now() });
+      return sendJson(res, 200, { downloadId: id, downloadUrl: `/api/download/${id}`, filename, size: result.outputBuffer.length, report: result.report });
+    }
+
+    if (p === '/api/draft/inspect') {
+      if (req.method !== 'POST') throw new HttpError(405, 'Use POST');
+      const form = await readForm(req);
+      const f = await fileField(form, 'draft');
+      if (!f) throw new HttpError(400, 'Upload a CAREERDRAFT file in the "draft" field');
+      try {
+        return sendJson(res, 200, { filename: f.filename, ...inspectDraftClass(f.buffer) });
+      } catch (e) {
+        if (e instanceof DraftClassError) throw new HttpError(422, e.message);
+        throw e;
+      }
+    }
+
+    if (p === '/api/draft/convert') {
+      if (req.method !== 'POST') throw new HttpError(405, 'Use POST');
+      const form = await readForm(req);
+      const f = await fileField(form, 'draft');
+      if (!f) throw new HttpError(400, 'A Madden 27 CAREERDRAFT file is required in the "draft" field');
+      const options = parseDraftOptions(form);
+      let result;
+      try {
+        result = convertDraftClass(f.buffer, options);
+      } catch (e) {
+        if (e instanceof DraftClassError) throw new HttpError(422, e.message);
+        throw e;
+      }
+      prune();
+      const id = crypto.randomUUID();
+      const filename = draftOutputFilename(f.filename, options.draftName);
       results.set(id, { buffer: result.outputBuffer, filename, createdAt: Date.now() });
       return sendJson(res, 200, { downloadId: id, downloadUrl: `/api/download/${id}`, filename, size: result.outputBuffer.length, report: result.report });
     }
