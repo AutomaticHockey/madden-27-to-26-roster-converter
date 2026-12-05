@@ -259,7 +259,7 @@ export function createServer(opts: ServerOptions = {}): http.Server {
       if (req.method !== 'POST') throw new HttpError(405, 'Use POST');
       const form = await readForm(req);
       const f = await fileField(form, 'draft');
-      if (!f) throw new HttpError(400, 'A Madden 27 CAREERDRAFT file is required in the "draft" field');
+      if (!f) throw new HttpError(400, 'A Madden 24, 25 or 27 CAREERDRAFT file is required in the "draft" field');
       const options = parseDraftOptions(form);
       let result;
       try {

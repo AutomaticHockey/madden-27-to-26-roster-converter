@@ -9,15 +9,18 @@
  *   0x12  u32       header size + data size (= file size - 18)
  *   0x16  u16[6]    save timestamp: year, month, day, hour, minute, second
  *   0x22  char[28]  roster / build string, NUL padded ("Madden-26-RL12-9029966")
- *   0x3E  u32       draft class format version (5 = Madden 26, 7 = Madden 27)
+ *   0x3E  u32       draft class format version (4 = Madden 24 AND Madden 25, 5 = Madden 26, 7 = Madden 27)
  *   0x42  u32       prospect count
  *   0x46  ...       455 fixed-size prospect slots, zero padded:
  *                   [ visuals JSON (NUL terminated, NUL padded) | binary prospect struct ]
  *
  * There is no checksum anywhere in the file; the tail after the last prospect is all zeros.
+ *
+ * Madden 24 and Madden 25 both write dcVer 4, so those two are told apart by their fixed file size
+ * (each game always writes all 455 slots): M24 = 4,600 + 336 byte records, M25 = 4,096 + 226.
  */
 
-export type DraftGame = 'Madden 26' | 'Madden 27';
+export type DraftGame = 'Madden 24' | 'Madden 25' | 'Madden 26' | 'Madden 27';
 
 export interface DraftLayout {
   game: DraftGame;
@@ -46,9 +49,13 @@ const layout = (game: DraftGame, dcVer: number, jsonSize: number, structSize: nu
   fileSize: DRAFT_HEADER_SIZE + DRAFT_CAPACITY * (jsonSize + structSize),
 });
 
+export const M24_LAYOUT = layout('Madden 24', 4, 4600, 336); // 2,245,950 bytes
+export const M25_LAYOUT = layout('Madden 25', 4, 4096, 226); // 1,966,580 bytes
 export const M26_LAYOUT = layout('Madden 26', 5, 4096, 200); // 1,954,750 bytes
 export const M27_LAYOUT = layout('Madden 27', 7, 5632, 244); // 2,673,650 bytes
-export const DRAFT_LAYOUTS: readonly DraftLayout[] = [M26_LAYOUT, M27_LAYOUT];
+export const DRAFT_LAYOUTS: readonly DraftLayout[] = [M24_LAYOUT, M25_LAYOUT, M26_LAYOUT, M27_LAYOUT];
+/** Layouts that predate Madden 26 (58 rating bytes, 26 trait bytes, no struct body type). */
+export const isLegacyLayout = (l: DraftLayout): boolean => l.dcVer === 4;
 
 export const DRAFT_HEADER_OFFSETS = {
   magic: 0x00,
@@ -84,7 +91,10 @@ export interface DraftHeader {
 }
 
 /**
- * The 59 rating bytes, in file order (identical order in Madden 26 and Madden 27).
+ * The 59 rating bytes, in file order (identical order in Madden 26 and Madden 27). Madden 24 / 25
+ * store 58: the same order without `unkRating1` (index 22), which is 127 in every M26 / M27 file.
+ * Verified by inserting the missing byte at every possible index and correlating per-position
+ * rating averages with the Madden 26 class: index 22 wins clearly (r = 0.993 M24, 0.932 M25).
  * Names follow the Madden 26 draft class template (WiiExpertise/MaddenFileFormats) and were
  * verified against per-position averages of the Madden 26 roster PLAY table.
  */
@@ -152,6 +162,10 @@ export const RATING_NAMES = [
 
 export type RatingName = (typeof RATING_NAMES)[number];
 export const RATING_COUNT = RATING_NAMES.length; // 59
+/** Index of the rating byte that Madden 24 / 25 do not store. */
+export const LEGACY_MISSING_RATING = 22; // unkRating1
+/** Value Madden 26 / 27 store in unkRating1 for every prospect. */
+export const UNK_RATING1_DEFAULT = 127;
 
 /** Athletic ratings that are only shifted when `adjustPhysicals` is set. */
 export const PHYSICAL_RATINGS: ReadonlySet<RatingName> = new Set<RatingName>([
@@ -205,6 +219,14 @@ export interface ProspectFields {
   assetName: string;
   /** M27 only: trailing 42 bytes (persona / face DNA data), not representable in M26. */
   m27Extra?: Buffer;
+  /** M24 / M25 only: 26 per-prospect trait bytes (big hitter, clutch, ... run after catch); M26 dropped them. */
+  legacyTraits?: number[];
+  /** M24 / M25 only: generic head index (u16); 0 in every known file. */
+  genericHeadId?: number;
+  /** M24 only: 98 bytes between unkByte143 and genericHeadId (two 0.5 floats at +64 / +68, rest 0). */
+  m24Block?: Buffer;
+  /** M24 only: 12 bytes between unkBytes and unkByte2 (constant 6 at +0, small flags at +4 / +6). */
+  m24Tail?: Buffer;
 }
 
 export interface DraftProspect {
@@ -272,6 +294,18 @@ export interface DraftConversionReport {
     namesTruncated: number;
     bodyTypesRemapped: number;
     m27ExtraBytesDropped: number;
+    /** M24 / M25: body types derived (source struct has no body type byte). */
+    bodyTypesDerived: number;
+    /** Prospects with no head in their visuals JSON (e.g. M24 "{}") whose head came from their portrait ID. */
+    headsFromPortrait: number;
+    /** Prospects with no head and an unknown portrait ID: given a deterministic generic head. */
+    headsGuessed: number;
+    /** M24 / M25: prospects whose legacy-only struct data (traits etc.) was dropped. */
+    legacyDataDropped: number;
+    /** M24 / M25: "no commentary" sentinels (0x7FFF / 0x1FFF) rewritten to Madden 26's 0. */
+    commentaryIdsCleared: number;
+    /** Impossible heights (e.g. 0 in some edited M24 classes) replaced with a position-typical height. */
+    heightsFixed: number;
   };
   visuals: {
     keysStripped: Record<string, number>;
@@ -280,6 +314,10 @@ export interface DraftConversionReport {
     assetsRemapped: number;
     assetsDropped: number;
     assetRemaps: Record<string, { to: string | null; count: number; reason: string }>;
+    /** M24 / M25 slot names renamed to their Madden 26 names (GearHelmet -> HeadWear ...). */
+    slotsRenamed: Record<string, number>;
+    /** Prospects whose visuals JSON was empty ("{}") and was built from scratch. */
+    emptyVisualsBuilt: number;
     elementsTrimmedForSize: number;
     maxJsonBytes: number;
     avgJsonBytes: number;

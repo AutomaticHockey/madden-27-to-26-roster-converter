@@ -531,13 +531,16 @@
   const M26_JSON_LIMIT = 4095;
 
   const fmtAdj = (n) => (n === 0 ? '0 (Keep as-is)' : `${n > 0 ? '+' : ''}${n} pts`);
+  const DRAFT_SOURCES = ['Madden 24', 'Madden 25', 'Madden 27'];
+  /** "Madden 25" -> "M25" */
+  const shortGame = (g) => (g ? String(g).replace(/^Madden /, 'M') : 'Source');
 
   function judgeDraft(data) {
     if (!data) return { level: 'error', message: 'No inspection result was returned.' };
     if (data.game === 'Madden 26') {
-      return { level: 'error', message: `This is already a Madden 26 draft class (dcVer ${data.dcVer}) — there is nothing to convert. Drop a Madden 27 draft class instead.` };
+      return { level: 'error', message: `This is already a Madden 26 draft class (dcVer ${data.dcVer}) — there is nothing to convert. Drop a Madden 24, 25, or 27 draft class instead.` };
     }
-    if (data.game !== 'Madden 27') return { level: 'error', message: `This looks like ${data.game || 'an unknown game'}. This tool needs a Madden 27 draft class.` };
+    if (!DRAFT_SOURCES.includes(data.game)) return { level: 'error', message: `This looks like ${data.game || 'an unknown game'}. This tool needs a Madden 24, 25, or 27 draft class.` };
     if (data.sizeValid === false) return { level: 'warn', message: `The file size (${fmtBytes(data.fileSize)}) is not the expected ${fmtBytes(data.expectedFileSize)}. It may be damaged or edited — conversion can still be attempted.` };
     return { level: 'ok' };
   }
@@ -552,8 +555,8 @@
     zone.classList.toggle('is-error', s.verdict?.level === 'error');
 
     const kids = [h('div', null,
-      h('div', { class: 'dz-head' }, h('span', { class: 'dz-tag draft' }, 'Madden 27'), h('h3', { class: 'dz-title' }, 'Draft Class')),
-      h('p', { class: 'dz-sub', id: 'hint-draft' }, 'The CAREERDRAFT-* file exported from Madden 27 (dcVer 7).'))];
+      h('div', { class: 'dz-head' }, h('span', { class: 'dz-tag draft' }, 'M24 / M25 / M27'), h('h3', { class: 'dz-title' }, 'Draft Class')),
+      h('p', { class: 'dz-sub', id: 'hint-draft' }, 'The CAREERDRAFT-* file exported from Madden 24, 25, or 27 (dcVer 4 / 7).'))];
 
     if (!s.file) {
       kids.push(h('div', { class: 'dz-empty' }, h('div', { class: 'dz-icon' }, icon('upload', 26)),
@@ -595,9 +598,9 @@
     else if (dCanConvert()) hint.textContent = 'Ready. Your original file is never modified.';
     else if (dstate.loading) hint.textContent = 'Inspecting file…';
     else if (dstate.verdict?.level === 'error') hint.textContent = 'Fix the red error above to continue.';
-    else hint.textContent = 'Load a valid Madden 27 draft class to continue.';
+    else hint.textContent = 'Load a valid Madden 24, 25, or 27 draft class to continue.';
     const ph = dstate.info && dstate.verdict?.level !== 'error' && dstate.info.rosterName;
-    $('d-name').placeholder = ph ? `e.g. ${ph.replace(/[^A-Za-z0-9_]+/g, '_')} (leave blank to use source name)` : 'e.g. M27Vanilla (leave blank to use source name)';
+    $('d-name').placeholder = ph ? `e.g. ${ph.replace(/[^A-Za-z0-9_]+/g, '_')} (leave blank to use source name)` : 'e.g. MyDraftClass (leave blank to use source name)';
     updateDraftNamePreview();
   }
 
@@ -738,9 +741,22 @@
     const pr = rep.prospects;
     const v = rep.visuals;
     const notes = [];
-    if (pr.cyberfacesStripped) notes.push(`${plural(pr.cyberfacesStripped, 'prospect had', 'prospects had')} a Madden 27 cyber face (face scan). Madden 26 can't load those, so each one was given a valid generic 3D head${pr.portraitsAssigned ? ` and a matching portrait (${fmtInt(pr.portraitsAssigned)} portraits assigned)` : ''}.`);
-    if (pr.headsRemapped) notes.push(`${plural(pr.headsRemapped, 'generic head was', 'generic heads were')} swapped for the closest head that exists in Madden 26.`);
-    if (v.assetsRemapped || v.assetsDropped) notes.push(`${fmtInt(v.assetsRemapped)} Madden 27-only equipment item(s) were replaced with the closest Madden 26 equivalent and ${fmtInt(v.assetsDropped)} had no equivalent and were removed.`);
+    const game = rep.source.game || 'source';
+    const fromPortrait = pr.headsFromPortrait || 0;
+    const guessed = pr.headsGuessed || 0;
+    const swapped = Math.max(0, pr.headsRemapped - fromPortrait - guessed);
+    if (pr.cyberfacesStripped) notes.push(`${plural(pr.cyberfacesStripped, 'prospect had', 'prospects had')} a ${game} cyber face (face scan). Madden 26 can't load those, so each one was given a valid generic 3D head${pr.portraitsAssigned ? ` and a matching portrait (${fmtInt(pr.portraitsAssigned)} portraits assigned)` : ''}.`);
+    if (swapped) notes.push(`${plural(swapped, 'generic head was', 'generic heads were')} swapped for the closest head that exists in Madden 26.`);
+    if (fromPortrait) notes.push(`${plural(fromPortrait, 'prospect had', 'prospects had')} no head stored in the file, so the head (and skin tone) was taken from the prospect's generic portrait.`);
+    if (guessed) notes.push(`${plural(guessed, 'prospect had', 'prospects had')} no head and an unrecognised portrait, so a generic Madden 26 head was assigned.`);
+    if (v.emptyVisualsBuilt) notes.push(`${plural(v.emptyVisualsBuilt, 'prospect had', 'prospects had')} empty visuals, so standard Madden 26 gear for their position was added.`);
+    const renamed = sum(v.slotsRenamed || {});
+    if (renamed) notes.push(`${fmtInt(renamed)} ${game} gear slot(s) were renamed to their Madden 26 names.`);
+    if (pr.bodyTypesDerived) notes.push(`${game} draft classes have no body type, so ${plural(pr.bodyTypesDerived, 'body type was', 'body types were')} set from position and weight.`);
+    if (pr.heightsFixed) notes.push(`${plural(pr.heightsFixed, 'prospect had', 'prospects had')} an impossible height in the source file (e.g. 0 in.), so a typical height for the position was used.`);
+    if (pr.commentaryIdsCleared) notes.push(`${plural(pr.commentaryIdsCleared, 'prospect', 'prospects')} with no commentary name were given Madden 26's "none" value.`);
+    if (pr.legacyDataDropped) notes.push(`${game}-only trait data was dropped for ${plural(pr.legacyDataDropped, 'prospect', 'prospects')} (Madden 26 draft classes don't store traits).`);
+    if (v.assetsRemapped || v.assetsDropped) notes.push(`${fmtInt(v.assetsRemapped)} ${game}-only equipment item(s) were replaced with the closest Madden 26 equivalent and ${fmtInt(v.assetsDropped)} had no equivalent and were removed.`);
     const slots = sum(v.slotsStripped);
     if (slots) notes.push(`${fmtInt(slots)} gear slot(s) that don't exist in Madden 26 were removed.`);
     if (v.elementsTrimmedForSize) notes.push(`${fmtInt(v.elementsTrimmedForSize)} cosmetic element(s) were trimmed so prospect visuals fit Madden 26's size limit.`);
@@ -783,7 +799,7 @@
     // KPIs
     const adjusted = rt.adjustment !== 0;
     $('d-kpiGrid').replaceChildren(
-      kpi('Prospects converted', fmtInt(pr.converted), `from ${fmtInt(rep.source.prospects)} in the M27 file`),
+      kpi('Prospects converted', fmtInt(pr.converted), `from ${fmtInt(rep.source.prospects)} in the ${shortGame(rep.source.game)} file`),
       kpi('Cyber faces replaced', fmtInt(pr.cyberfacesStripped), `${fmtInt(pr.portraitsAssigned)} matching 3D generic portraits`),
       kpi('Generic heads remapped', fmtInt(pr.headsRemapped), `${fmtInt(pr.headsKept)} kept as-is`),
       kpi('Equipment remapped / dropped', h('span', null, fmtInt(v.assetsRemapped), h('small', null, ' / '), fmtInt(v.assetsDropped)), `${fmtInt(sum(v.slotsStripped))} gear slots stripped`),
@@ -811,17 +827,20 @@
     const keys = sortedEntries(v.keysStripped);
     const remaps = byCount(v.assetRemaps);
     const heads = byCount(rep.prospects.headRemaps);
+    const src = shortGame(rep.source.game);
+    const renamed = sortedEntries(v.slotsRenamed);
     return [
       block('Gear slots stripped', slots.length, slots.length ? chipList(slots, 'drop') : empty('No gear slots needed stripping.')),
       loadouts.length ? block('Loadouts dropped', loadouts.length, chipList(loadouts, 'drop')) : null,
       keys.length ? block('Visual keys stripped', keys.length, chipList(keys, 'drop')) : null,
-      block('M27 → M26 asset remaps', remaps.length, remaps.length
-        ? table(['M27 asset', '', 'M26 replacement', 'Count', 'Reason'],
+      renamed.length ? block(`${src} → M26 gear slots renamed`, renamed.length, chipList(renamed, 'restore')) : null,
+      block(`${src} → M26 asset remaps`, remaps.length, remaps.length
+        ? table([`${src} asset`, '', 'M26 replacement', 'Count', 'Reason'],
           remaps.map(([from, r]) => [from, h('span', { class: 'arrow-cell' }, '→'), r.to ?? h('span', { class: 'muted' }, '(removed)'), fmtInt(r.count), r.reason]),
           { num: [3], mono: [0, 2], compact: true })
-        : empty('No M27-only equipment needed remapping.')),
+        : empty(`No ${src}-only equipment needed remapping.`)),
       block('Generic head remaps', heads.length, heads.length
-        ? table(['M27 head', '', 'M26 head', 'Count'], heads.map(([from, r]) => [from, h('span', { class: 'arrow-cell' }, '→'), r.to, fmtInt(r.count)]), { num: [3], mono: [0, 2], compact: true })
+        ? table([`${src} head`, '', 'M26 head', 'Count'], heads.map(([from, r]) => [from, h('span', { class: 'arrow-cell' }, '→'), r.to, fmtInt(r.count)]), { num: [3], mono: [0, 2], compact: true })
         : empty('No generic heads needed remapping — every head already exists in Madden 26.')),
       block('Visuals size check', null, h('div', { class: 'kv' },
         kvRow('Largest prospect visuals', `${fmtInt(v.maxJsonBytes)} / ${fmtInt(M26_JSON_LIMIT)} bytes`),
@@ -842,7 +861,7 @@
     return [
       block('Cyber faces & heads', null, h('div', { class: 'two-col' },
         h('div', { class: 'kv' }, kvRow('Prospects converted', pr.converted), kvRow('Cyber faces replaced', pr.cyberfacesStripped), kvRow('Generic heads kept', pr.headsKept), kvRow('Generic heads remapped', pr.headsRemapped)),
-        h('div', { class: 'kv' }, kvRow('3D portraits assigned', pr.portraitsAssigned), kvRow('Portraits changed', pr.portraitsChanged), kvRow('Body types remapped', pr.bodyTypesRemapped), kvRow('M27-only data dropped (prospects)', pr.m27ExtraBytesDropped)))),
+        h('div', { class: 'kv' }, kvRow('3D portraits assigned', pr.portraitsAssigned), kvRow('Portraits changed', pr.portraitsChanged), kvRow('Body types remapped / derived', `${fmtInt(pr.bodyTypesRemapped)} / ${fmtInt(pr.bodyTypesDerived || 0)}`), kvRow(`${shortGame(rep.source.game)}-only data dropped (prospects)`, pr.m27ExtraBytesDropped + (pr.legacyDataDropped || 0))))),
       block('Ratings summary', null, h('div', { class: 'two-col' },
         h('div', { class: 'kv' }, kvRow('Adjustment', fmtAdj(rt.adjustment)), kvRow('Physicals adjusted', rt.adjustment === 0 ? 'n/a' : rt.adjustPhysicals ? 'Yes' : 'No (untouched)'), kvRow('Values changed', rt.valuesChanged)),
         h('div', { class: 'kv' }, kvRow('Avg OVR before', rt.avgOverallBefore.toFixed(1)), kvRow('Avg OVR after', rt.avgOverallAfter.toFixed(1)), kvRow('Stopped at limits (low / high)', `${fmtInt(rt.clampedLow)} / ${fmtInt(rt.clampedHigh)}`)))),
@@ -897,7 +916,7 @@
   const MODES = ['roster', 'draft'];
   const MODE_META = {
     roster: { title: 'Roster Converter', sub: 'Convert a Madden 24, 25, or 27 roster to Madden 26 (PC) using your M26 roster as the base.' },
-    draft: { title: 'Draft Class Converter', sub: 'Convert a Madden 27 CAREERDRAFT-* draft class to Madden 26. No M26 base file needed.' },
+    draft: { title: 'Draft Class Converter', sub: 'Convert a Madden 24, 25, or 27 CAREERDRAFT-* draft class to Madden 26. No M26 base file needed.' },
   };
   function setMode(mode, focus) {
     if (!MODES.includes(mode)) mode = 'roster';

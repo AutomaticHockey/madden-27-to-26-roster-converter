@@ -4,9 +4,13 @@ import {
   DRAFT_HEADER_SIZE,
   DRAFT_LAYOUTS,
   DRAFT_MAGIC,
+  LEGACY_MISSING_RATING,
+  M24_LAYOUT,
+  M25_LAYOUT,
   M26_LAYOUT,
   M27_LAYOUT,
   RATING_COUNT,
+  UNK_RATING1_DEFAULT,
   type DraftClassFile,
   type DraftHeader,
   type DraftLayout,
@@ -22,7 +26,7 @@ export class DraftClassError extends Error {
   }
 }
 
-type FieldKind = 'str' | 'u8' | 'u16' | 'bytes' | 'ratings';
+type FieldKind = 'str' | 'u8' | 'u16' | 'bytes' | 'ratings' | 'ratings58';
 type FieldName = Exclude<keyof ProspectFields, never>;
 interface FieldSpec {
   name: FieldName;
@@ -106,9 +110,86 @@ export const M27_STRUCT: readonly FieldSpec[] = [
   f('m27Extra', 'bytes', 202, 42), // 202..243
 ];
 
+/**
+ * Madden 25 prospect struct (226 bytes). Verified against CAREERDRAFT-2025DCV2/DCV5 (2 x 450
+ * prospects) and WiiExpertise/madden-draft-class-tools (M25 reader). Same as Madden 26 up to
+ * draftRound; then 58 ratings (no unkRating1), 26 trait bytes, no body type byte, and a u16
+ * generic head index before handedness. Cyber face asset names (e.g. "CephusQuintez_20946")
+ * sit at the very end, exactly like Madden 26.
+ */
+export const M25_STRUCT: readonly FieldSpec[] = [
+  f('firstName', 'str', 0, 17),
+  f('lastName', 'str', 17, 21),
+  f('homeState', 'u8', 38),
+  f('homeTown', 'str', 39, 27),
+  f('college', 'u16', 66),
+  f('birthDate', 'u16', 68),
+  f('age', 'u8', 70),
+  f('heightInches', 'u8', 71),
+  f('rawWeight', 'u16', 72),
+  f('position', 'u8', 74),
+  f('archetype', 'u8', 75),
+  f('jerseyNum', 'u8', 76),
+  f('draftable', 'u8', 77),
+  f('draftPick', 'u16', 78),
+  f('draftRound', 'u8', 80),
+  f('ratings', 'ratings58', 81, RATING_COUNT - 1), // 81..138
+  f('legacyTraits', 'bytes', 139, 26), // 139..164
+  f('devTrait', 'u8', 165),
+  f('traitPredictability', 'u8', 166),
+  f('unkByte143', 'u8', 167),
+  f('genericHeadId', 'u16', 168),
+  f('handedness', 'u16', 170),
+  f('portraitId', 'u16', 172),
+  f('qbStyle', 'u8', 174),
+  f('qbStance', 'u8', 175),
+  f('unkBytes', 'bytes', 176, 4),
+  f('visMoveType', 'u8', 180),
+  f('unkByte2', 'u8', 181),
+  f('commentaryId', 'u16', 182),
+  f('assetName', 'str', 184, 42), // 184..225
+];
+
+/**
+ * Madden 24 prospect struct (336 bytes). Verified against CAREERDRAFT-2024DRAFT /
+ * 24FULL7RNDDRAFT / 25FULL7RNDS (3 x 450 prospects): identical to Madden 25 through
+ * traitPredictability / unkByte143, then a 98-byte block (two 0.5 floats, otherwise empty),
+ * genericHeadId / handedness / portraitId / qbStyle / qbStance / unkBytes at M25 + 98, 12 more
+ * unknown bytes, and visMoveType (0..98, same range as M26) / commentaryId / assetName at M25 + 110.
+ * qbStyle is non-zero only for QBs, devTrait (0..3) tracks overall, portrait IDs use the same
+ * generic portrait ID space as M25 / M26.
+ */
+export const M24_STRUCT: readonly FieldSpec[] = [
+  ...M25_STRUCT.slice(0, M25_STRUCT.findIndex((s) => s.name === 'genericHeadId')),
+  f('m24Block', 'bytes', 168, 98), // 168..265
+  f('genericHeadId', 'u16', 266),
+  f('handedness', 'u16', 268),
+  f('portraitId', 'u16', 270),
+  f('qbStyle', 'u8', 272),
+  f('qbStance', 'u8', 273),
+  f('unkBytes', 'bytes', 274, 4),
+  f('m24Tail', 'bytes', 278, 12), // 278..289
+  f('unkByte2', 'u8', 290),
+  f('visMoveType', 'u8', 291),
+  f('commentaryId', 'u16', 292),
+  f('assetName', 'str', 294, 42), // 294..335
+];
+
 export function structSpec(layout: DraftLayout): readonly FieldSpec[] {
-  return layout.dcVer === M27_LAYOUT.dcVer ? M27_STRUCT : M26_STRUCT;
+  switch (layout.game) {
+    case 'Madden 24':
+      return M24_STRUCT;
+    case 'Madden 25':
+      return M25_STRUCT;
+    case 'Madden 27':
+      return M27_STRUCT;
+    default:
+      return M26_STRUCT;
+  }
 }
+
+/** Fields decoded as Buffers (opaque blobs); other 'bytes' fields decode as number[]. */
+const BUFFER_FIELDS = new Set<string>(['m27Extra', 'm24Block', 'm24Tail']);
 
 const readStr = (b: Buffer, off: number, size: number): string => {
   const s = b.subarray(off, off + size);
@@ -117,7 +198,7 @@ const readStr = (b: Buffer, off: number, size: number): string => {
 };
 
 export function decodeProspectStruct(layout: DraftLayout, s: Buffer): ProspectFields {
-  const out: Record<string, unknown> = { traitPredictability: 0, unkByte143: 0 };
+  const out: Record<string, unknown> = { traitPredictability: 0, unkByte143: 0, bodyType: 0, unkByte2: 0 };
   for (const spec of structSpec(layout)) {
     switch (spec.kind) {
       case 'str':
@@ -132,8 +213,15 @@ export function decodeProspectStruct(layout: DraftLayout, s: Buffer): ProspectFi
       case 'ratings':
         out[spec.name] = [...s.subarray(spec.offset, spec.offset + spec.size)];
         break;
+      case 'ratings58': {
+        // Madden 24 / 25: re-insert the missing unkRating1 so ratings always follow RATING_NAMES.
+        const r = [...s.subarray(spec.offset, spec.offset + spec.size)];
+        r.splice(LEGACY_MISSING_RATING, 0, UNK_RATING1_DEFAULT);
+        out[spec.name] = r;
+        break;
+      }
       case 'bytes':
-        out[spec.name] = spec.name === 'm27Extra' ? Buffer.from(s.subarray(spec.offset, spec.offset + spec.size)) : [...s.subarray(spec.offset, spec.offset + spec.size)];
+        out[spec.name] = BUFFER_FIELDS.has(spec.name) ? Buffer.from(s.subarray(spec.offset, spec.offset + spec.size)) : [...s.subarray(spec.offset, spec.offset + spec.size)];
         break;
     }
   }
@@ -172,6 +260,12 @@ export function encodeProspectStruct(layout: DraftLayout, fields: ProspectFields
         for (let i = 0; i < spec.size && i < arr.length; i++) buf[spec.offset + i] = clampInt(arr[i], 0xff);
         break;
       }
+      case 'ratings58': {
+        const arr = Array.from((v ?? []) as ArrayLike<number>);
+        arr.splice(LEGACY_MISSING_RATING, 1);
+        for (let i = 0; i < spec.size && i < arr.length; i++) buf[spec.offset + i] = clampInt(arr[i], 0xff);
+        break;
+      }
     }
   }
   return { buffer: buf, truncated };
@@ -182,8 +276,14 @@ function clampInt(v: unknown, max: number): number {
   return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0;
 }
 
-export function layoutForDcVer(dcVer: number): DraftLayout | undefined {
-  return DRAFT_LAYOUTS.find((l) => l.dcVer === dcVer);
+/** Layout for a dcVer. dcVer 4 is shared by Madden 24 and Madden 25, so it needs the file size (or roster name) too. */
+export function layoutForDcVer(dcVer: number, fileSize?: number, rosterName = ''): DraftLayout | undefined {
+  const matches = DRAFT_LAYOUTS.filter((l) => l.dcVer === dcVer);
+  if (matches.length <= 1) return matches[0];
+  const bySize = matches.find((l) => l.fileSize === fileSize);
+  if (bySize) return bySize;
+  const year = /^Madden-(\d\d)-/.exec(rosterName)?.[1];
+  return matches.find((l) => l.game === `Madden ${year}`);
 }
 
 export function readDraftHeader(buf: Buffer): DraftHeader {
@@ -209,14 +309,20 @@ export function readDraftHeader(buf: Buffer): DraftHeader {
   };
 }
 
-/** Detect the layout from dcVer, falling back to the total file size. */
+/**
+ * Detect the layout from (dcVer, file size): v5 = Madden 26, v7 = Madden 27, v4 = Madden 24
+ * (2,245,950 bytes) or Madden 25 (1,966,580 bytes; roster name "Madden-2x-..." breaks a tie).
+ * Falls back to the file size alone for an unknown dcVer.
+ */
 export function detectLayout(buf: Buffer, header = readDraftHeader(buf)): DraftLayout {
-  const byVer = layoutForDcVer(header.dcVer);
+  const byVer = layoutForDcVer(header.dcVer, buf.length, header.rosterName);
   if (byVer) return byVer;
   const bySize = DRAFT_LAYOUTS.find((l) => l.fileSize === buf.length);
   if (bySize) return bySize;
   if (header.headerSize === 0x38) throw new DraftClassError('This looks like a ROSTER file, not a CAREERDRAFT draft class');
-  throw new DraftClassError(`Unsupported draft class version ${header.dcVer} (${buf.length} bytes); expected Madden 26 (v5) or Madden 27 (v7)`);
+  throw new DraftClassError(
+    `Unsupported draft class version ${header.dcVer} (${buf.length} bytes); expected Madden 24 / 25 (v4), Madden 26 (v5) or Madden 27 (v7)`,
+  );
 }
 
 export function readDraftClass(buf: Buffer): DraftClassFile {
@@ -296,4 +402,4 @@ export function rewriteDraftClass(file: DraftClassFile, original: Buffer): Buffe
   });
 }
 
-export { M26_LAYOUT, M27_LAYOUT };
+export { M24_LAYOUT, M25_LAYOUT, M26_LAYOUT, M27_LAYOUT };

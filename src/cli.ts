@@ -16,7 +16,7 @@ const USAGE = `Madden 24 / 25 / 27 -> Madden 26 roster converter
 
 Usage:
   m27-to-m26 --m27 <ROSTER-M24|M25|M27> --m26 <ROSTER-M26-BASE> --out <OUTPUT> [options]
-  m27-to-m26 --draft <CAREERDRAFT-M27> [--out <OUTPUT>] [--rating-adjust <n>] [--adjust-physicals] [--name <name>]
+  m27-to-m26 --draft <CAREERDRAFT-M24|M25|M27> [--out <OUTPUT>] [--rating-adjust <n>] [--adjust-physicals] [--name <name>]
   m27-to-m26 --inspect <ROSTER | CAREERDRAFT>
 
 Options:
@@ -32,7 +32,7 @@ Options:
   --inspect <path>         Print information about a roster or draft class file and exit
 
 Draft class options (no Madden 26 base file needed):
-  --draft <path>           Madden 27 CAREERDRAFT-* draft class to convert to Madden 26
+  --draft <path>           Madden 24, 25 or 27 CAREERDRAFT-* draft class to convert to Madden 26
   --rating-adjust <n>      Shift prospect ratings by n (-15..+10, default 0)
   --adjust-physicals       Also shift speed/accel/agility/COD/strength/jumping/injury/stamina/toughness
   --name <name>            Output name: writes CAREERDRAFT-<name> (default CAREERDRAFT-<source>_M26)
@@ -164,7 +164,13 @@ function runDraft(
     `Converted ${report.source.game} draft class (${report.source.prospects} prospects) -> ${report.output.game} (${report.durationMs} ms)`,
     `  Output:     ${out} (${report.output.fileSize} bytes, dcVer ${report.output.dcVer})`,
     `  Faces:      ${p.cyberfacesStripped} cyber faces stripped, ${p.headsRemapped} heads remapped, ${p.portraitsAssigned} generic 3D portraits`,
+    ...(p.headsFromPortrait || p.headsGuessed
+      ? [`  Heads:      ${p.headsFromPortrait} matched from portrait ID, ${p.headsGuessed} without any head hint`]
+      : []),
     `  Visuals:    ${v.assetsRemapped} assets remapped, ${v.assetsDropped} dropped, max JSON ${v.maxJsonBytes}/4095 bytes`,
+    ...(v.emptyVisualsBuilt ? [`  Gear:       ${v.emptyVisualsBuilt} empty visuals rebuilt with default Madden 26 gear`] : []),
+    ...(p.heightsFixed ? [`  Heights:    ${p.heightsFixed} impossible heights replaced with a typical height for the position`] : []),
+    ...(p.bodyTypesDerived ? [`  Body types: ${p.bodyTypesDerived} derived from position / weight (source has no body type)`] : []),
     `  Ratings:    adjustment ${r.adjustment}${r.adjustPhysicals ? ' (incl. physicals)' : ''}, avg OVR ${r.avgOverallBefore} -> ${r.avgOverallAfter}`,
     ...report.warnings.map((w) => `  Warning:    ${w}`),
   ];
